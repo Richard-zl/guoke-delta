@@ -60,6 +60,9 @@ public class CsUserController {
                 new Page<>(query.getPageNum(), query.getPageSize()),
                 UserQueryBuilder.build(listQuery));
         for (User u : page.getRecords()) {
+            // 余额存在钱包表，列表需要单独回填，否则客服端会显示 0
+            Wallet wallet = walletService.getByUserId(u.getId());
+            u.setBalance(wallet != null ? wallet.getBalance() : java.math.BigDecimal.ZERO);
             u.setAvailableCouponCount(couponService.getUserCouponCount(u.getId()));
         }
         return R.ok(page);

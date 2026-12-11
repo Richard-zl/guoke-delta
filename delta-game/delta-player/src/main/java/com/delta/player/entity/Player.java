@@ -26,6 +26,8 @@ public class Player extends BaseEntity {
     private Integer orderCount;
     private BigDecimal completeRate;
     private String status;
+    /** 是否线下签约: 1-是 0-否 */
+    private Integer offlineSigned;
     private String rejectReason;
     /** 打手入驻押金支付单号（金额以当时配置为准） */
     private String depositPaymentNo;

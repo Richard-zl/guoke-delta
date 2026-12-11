@@ -61,8 +61,11 @@ public class SecurityConfig {
                 .requestMatchers("/common/chat/**").hasAnyRole("ADMIN", "CS", "USER")
                 // 聊天记录: 管理员和客服均可查看
                 .requestMatchers("/admin/chat/**").hasAnyRole("ADMIN", "CS")
-                // 客服可调整用户余额、发放和失效优惠券；积分仍仅管理员
+                // 客服拥有商品管理全部权限，含热门分类和下单字段
+                .requestMatchers("/admin/recommend-category/**", "/admin/category-field/**").hasAnyRole("ADMIN", "CS")
+                // 客服可调整用户余额、当前积分、总积分，以及发放和失效优惠券
                 .requestMatchers(HttpMethod.PUT, "/admin/user/*/balance").hasAnyRole("ADMIN", "CS")
+                .requestMatchers(HttpMethod.POST, "/admin/user/*/points", "/admin/user/*/points/current", "/admin/user/*/points/total").hasAnyRole("ADMIN", "CS")
                 .requestMatchers(HttpMethod.POST, "/admin/user/*/coupon").hasAnyRole("ADMIN", "CS")
                 .requestMatchers(HttpMethod.PUT, "/admin/user/*/coupons/*/revoke").hasAnyRole("ADMIN", "CS")
                 // 角色权限控制: /admin/** 和 /system/** 仅管理员可访问

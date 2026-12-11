@@ -23,6 +23,8 @@ public class OrderPlayer {
     private LocalDateTime acceptedAt;
     private LocalDateTime rejectedAt;
     private BigDecimal settleAmount;
+    /** 线下服务费，仅线下签约打手有值 */
+    private BigDecimal offlineServiceFee;
     private LocalDateTime settledAt;
     private LocalDateTime createdAt;
 

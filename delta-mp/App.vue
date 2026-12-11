@@ -32,15 +32,15 @@ function syncRemindPolling() {
 
 onLaunch(() => {
   // #ifdef H5
-  // 服务号 OAuth 回调：/h5/?code=...&state=payToken → 进入支付页
-  if (typeof location !== 'undefined' && location.search && location.search.includes('code=')) {
+  // index.html 未改写时的兜底：search 上的 token 才是本次支付，整页换掉，避免沿用 hash 里的旧 token
+  if (typeof location !== 'undefined' && location.search) {
     const params = new URLSearchParams(location.search)
     const code = params.get('code')
-    const state = params.get('state')
-    if (code && state) {
-      const target = `/pages/order/h5pay?token=${encodeURIComponent(state)}&code=${encodeURIComponent(code)}`
-      history.replaceState(null, '', `${location.pathname}${location.hash || ''}`)
-      uni.reLaunch({ url: target })
+    const token = params.get('token') || (code ? params.get('state') : '')
+    if (token) {
+      let target = `#/pages/order/h5pay?token=${encodeURIComponent(token)}`
+      if (code) target += `&code=${encodeURIComponent(code)}`
+      location.replace(`${location.pathname}${target}`)
       return
     }
   }

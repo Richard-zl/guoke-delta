@@ -16,7 +16,7 @@ public class Payment extends BaseEntity {
     private String paymentNo;
     private Long orderId;
     private Long userId;
-    /** 业务类型: ORDER-订单支付 PLAYER_DEPOSIT-打手押金 */
+    /** 业务类型: ORDER-订单支付 PLAYER_DEPOSIT-打手押金 WALLET_RECHARGE-用户余额充值 */
     private String bizType;
     private BigDecimal amount;
     private String payMethod;

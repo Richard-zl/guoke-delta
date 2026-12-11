@@ -16,6 +16,8 @@ public class Product extends BaseEntity {
     private String name;
     private String subtitle;
     private String description;
+    /** 商品详情富文本 HTML（后台富文本编辑，保存时白名单清洗） */
+    private String detail;
     private String coverImage;
     private String images;
     private BigDecimal price;

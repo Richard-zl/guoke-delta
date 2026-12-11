@@ -190,6 +190,9 @@ function switchWechatMode() {
 }
 
 function completeWechatLogin() {
+  // #region agent log
+  try{fetch('http://127.0.0.1:7483/ingest/a5ae96eb-ffee-4248-b076-9b231c264d33',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'e90d0f'},body:JSON.stringify({sessionId:'e90d0f',runId:'pre-fix',hypothesisId:'H5',location:'login/index.vue:completeWechatLogin',message:'before reLaunch to index',data:{appRole:uni.getStorageSync('app_role'),userTok:!!uni.getStorageSync('user_token')},timestamp:Date.now()})}).catch(()=>{})}catch(e){}
+  // #endregion
   needPhoneAuth.value = false
   registerNickname.value = ''
   registerAvatar.value = ''

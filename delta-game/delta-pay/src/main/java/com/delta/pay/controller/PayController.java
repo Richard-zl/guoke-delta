@@ -29,6 +29,7 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.bind.annotation.*;
 
+import java.math.BigDecimal;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -166,6 +167,36 @@ public class PayController {
                         .orderByDesc(Transaction::getCreatedAt)));
     }
 
+    /**
+     * 用户余额充值：只创建支付单并签发客服 H5 的 payToken。
+     * 实际收款走服务号 JSAPI，不走小程序支付，避免计入小程序交易额。
+     */
+    @PostMapping("/recharge")
+    public R<Map<String, Object>> recharge(@RequestBody Map<String, Object> body) {
+        if (body == null || body.get("amount") == null) {
+            return R.fail("请输入充值金额");
+        }
+        BigDecimal amount;
+        try {
+            amount = new BigDecimal(body.get("amount").toString().trim());
+        } catch (Exception e) {
+            return R.fail("充值金额格式不正确");
+        }
+        Long userId = SecurityUtils.getUserId();
+        Payment payment = paymentService.createWalletRechargePayment(userId, amount);
+        String token = payTokenService.issueRecharge(payment.getId(), userId);
+        String serviceUrl = wxKfService.buildPayServiceUrl(token);
+        log.info("签发充值支付凭证 userId={}, paymentId={}, amount={}", userId, payment.getId(), payment.getAmount());
+        Map<String, Object> data = new HashMap<>();
+        data.put("token", token);
+        data.put("serviceUrl", serviceUrl);
+        data.put("corpId", wxKfService.getCorpId());
+        data.put("paymentNo", payment.getPaymentNo());
+        data.put("amount", payment.getAmount());
+        data.put("expireSeconds", payTokenTtlSeconds);
+        return R.ok(data);
+    }
+
     /** 签发客服会话 H5 支付链路使用的短时效 payToken，供小程序拉起「联系客服」时携带 */
     @GetMapping("/kf/token/{orderId}")
     public R<Map<String, Object>> issueKfPayToken(@PathVariable Long orderId) {
@@ -190,6 +221,7 @@ public class PayController {
         Map<String, Object> data = new HashMap<>();
         data.put("token", token);
         data.put("serviceUrl", serviceUrl);
+        data.put("corpId", wxKfService.getCorpId());
         data.put("expireSeconds", payTokenTtlSeconds);
         return R.ok(data);
     }

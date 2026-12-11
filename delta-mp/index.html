@@ -9,6 +9,23 @@
   </head>
   <body>
     <div id="app"><!--app-html--></div>
+    <script>
+      // 微信客服打开链接、以及服务号授权回来时，token 在 ?query 上，# 后面经常是上一次的旧地址。
+      // 必须在应用启动前写进 hash，否则支付页会用 sessionStorage 里已过期的 token。
+      (function () {
+        try {
+          var search = new URLSearchParams(location.search)
+          var code = search.get('code')
+          var state = search.get('state')
+          var token = search.get('token') || (code && state ? state : '')
+          if (!token) return
+          var route = '#/pages/order/h5pay?token=' + encodeURIComponent(token)
+          if (code) route += '&code=' + encodeURIComponent(code)
+          if (location.hash === route && !location.search) return
+          history.replaceState(null, '', location.pathname + route)
+        } catch (e) {}
+      })()
+    </script>
     <script type="module" src="/main.js"></script>
   </body>
 </html>

@@ -172,6 +172,8 @@ public class AdminPlayerController {
         p.setId(id);
         p.setNickname(body.getNickname());
         p.setRealName(body.getRealName());
+        // 签约类型：1 线下，其余按线上处理
+        p.setOfflineSigned(Integer.valueOf(1).equals(body.getOfflineSigned()) ? 1 : 0);
         playerService.updateById(p);
         return R.ok();
     }

@@ -171,11 +171,27 @@ export function csOrderAssign(orderId, playerId, playerId2) {
 export function adminOrderRefund(orderId, remark) {
   return request({ url: `/admin/order/${orderId}/refund`, method: 'post', data: { remark } })
 }
+export function adminOrderForceReassign(orderId, playerId, playerId2, reason) {
+  let url = `/admin/order/${orderId}/force-reassign/${playerId}`
+  if (playerId2) url += `?playerId2=${playerId2}`
+  return request({ url, method: 'post', data: { reason } })
+}
+export function adminOrderForceRefund(orderId, amount, reason) {
+  return request({ url: `/admin/order/${orderId}/force-refund`, method: 'post', data: { amount, reason } })
+}
 export function adminOrderConfirm(orderId) {
   return request({ url: `/admin/order/${orderId}/confirm`, method: 'post' })
 }
 export function csOrderRefund(orderId, remark) {
   return request({ url: `/cs/order/${orderId}/refund`, method: 'post', data: { remark } })
+}
+export function csOrderForceReassign(orderId, playerId, playerId2, reason) {
+  let url = `/cs/order/${orderId}/force-reassign/${playerId}`
+  if (playerId2) url += `?playerId2=${playerId2}`
+  return request({ url, method: 'post', data: { reason } })
+}
+export function csOrderForceRefund(orderId, amount, reason) {
+  return request({ url: `/cs/order/${orderId}/force-refund`, method: 'post', data: { amount, reason } })
 }
 export function csOrderConfirm(orderId) {
   return request({ url: `/cs/order/${orderId}/confirm`, method: 'post' })
@@ -193,6 +209,10 @@ export function csComplaintProcess(id, remark) {
 }
 export function csComplaintResolve(id, data) {
   return request({ url: `/cs/complaint/${id}/resolve`, method: 'put', data })
+}
+// 确认人工处理完成（投诉成立 人工处理）
+export function csComplaintManualDone(id, remark) {
+  return request({ url: `/cs/complaint/${id}/manual-done`, method: 'put', data: { remark } })
 }
 export function csComplaintCreate(data) {
   return request({ url: '/cs/complaint/create', method: 'post', data })
@@ -212,6 +232,12 @@ export function adminWithdrawProcess(id, data) {
 }
 export function adminWithdrawReject(id, reason) {
   return request({ url: `/admin/withdraw/${id}/reject`, method: 'put', params: { reason } })
+}
+export function adminWithdrawBatchApprove(ids) {
+  return request({ url: '/admin/withdraw/batch-approve', method: 'put', data: { ids } })
+}
+export function adminWithdrawBatchReject(ids, reason) {
+  return request({ url: '/admin/withdraw/batch-reject', method: 'put', data: { ids, reason } })
 }
 export function csWithdrawList(params) {
   return request({ url: '/cs/withdraw/list', method: 'get', params })

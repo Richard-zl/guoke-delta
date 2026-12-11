@@ -23,48 +23,48 @@ const routes = [
       }
     ]
   },
-  // 商品管理（仅管理员）
+  // 商品管理：管理员、店长、运营、客服
   {
     path: '/product',
     component: Layout,
     redirect: '/product/list',
-    meta: { title: '商品管理', icon: 'Goods', roles: ['admin', 'operator', 'manager'] },
+    meta: { title: '商品管理', icon: 'Goods', roles: ['admin', 'operator', 'manager', 'cs'] },
     children: [
       {
         path: 'list',
         name: 'ProductList',
         component: () => import('@/views/product/ProductList.vue'),
-        meta: { title: '商品列表', roles: ['admin', 'operator', 'manager'] }
+        meta: { title: '商品列表', roles: ['admin', 'operator', 'manager', 'cs'] }
       },
       {
         path: 'category',
         name: 'CategoryList',
         component: () => import('@/views/product/CategoryList.vue'),
-        meta: { title: '分类管理', roles: ['admin', 'operator', 'manager'] }
+        meta: { title: '分类管理', roles: ['admin', 'operator', 'manager', 'cs'] }
       },
       {
         path: 'recommend-category',
         name: 'RecommendCategoryList',
         component: () => import('@/views/product/RecommendCategoryList.vue'),
-        meta: { title: '热门分类管理', roles: ['admin', 'operator', 'manager'] }
+        meta: { title: '热门分类管理', roles: ['admin', 'operator', 'manager', 'cs'] }
       },
       {
         path: 'form-fields',
         name: 'CategoryFieldList',
         component: () => import('@/views/product/CategoryFieldList.vue'),
-        meta: { title: '下单字段配置', roles: ['admin', 'operator', 'manager'] }
+        meta: { title: '下单字段配置', roles: ['admin', 'operator', 'manager', 'cs'] }
       },
       {
         path: 'create',
         name: 'ProductCreate',
         component: () => import('@/views/product/ProductForm.vue'),
-        meta: { title: '新增商品', roles: ['admin', 'operator', 'manager'], hidden: true }
+        meta: { title: '新增商品', roles: ['admin', 'operator', 'manager', 'cs'], hidden: true }
       },
       {
         path: 'edit/:id',
         name: 'ProductEdit',
         component: () => import('@/views/product/ProductForm.vue'),
-        meta: { title: '编辑商品', roles: ['admin', 'operator', 'manager'], hidden: true }
+        meta: { title: '编辑商品', roles: ['admin', 'operator', 'manager', 'cs'], hidden: true }
       }
     ]
   },

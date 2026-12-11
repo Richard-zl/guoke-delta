@@ -130,12 +130,18 @@ public class CsComplaintController {
     }
 
     @GetMapping("/list")
-    public R<Page<Complaint>> list(PageQuery query, @RequestParam(value = "status", required = false) String status) {
+    public R<Page<Complaint>> list(PageQuery query,
+                                   @RequestParam(value = "status", required = false) String status,
+                                   @RequestParam(value = "manualStatus", required = false) String manualStatus) {
         LambdaQueryWrapper<Complaint> wrapper = new LambdaQueryWrapper<Complaint>()
                 .orderByDesc(Complaint::getCreatedAt);
         // status 为空字符串时不作为筛选条件
         if (status != null && !status.isEmpty()) {
             wrapper.eq(Complaint::getStatus, status);
+        }
+        // 人工处理状态筛选（PENDING 待人工处理 / DONE 已完成）
+        if (manualStatus != null && !manualStatus.isEmpty()) {
+            wrapper.eq(Complaint::getManualStatus, manualStatus);
         }
         Page<Complaint> page = complaintService.page(new Page<>(query.getPageNum(), query.getPageSize()), wrapper);
         return R.ok(page);
@@ -156,6 +162,13 @@ public class CsComplaintController {
         c.setRefundAmount(complaint.getRefundAmount());
         c.setResultReason(complaint.getResultReason());
         c.setPlayerPenalty(complaint.getPlayerPenalty());
+        // 投诉成立 人工处理：资金由运营线下人工调整，标记为待人工处理，便于筛选跟进
+        if ("MANUAL".equals(complaint.getResult())) {
+            c.setManualStatus("PENDING");
+            c.setManualRemark(null);
+            c.setManualDoneAt(null);
+            c.setManualOperatorId(null);
+        }
         c.setOperatorId(operatorId);
         c.setResolvedAt(LocalDateTime.now());
         c.setStatus("RESOLVED");
@@ -186,6 +199,12 @@ public class CsComplaintController {
                 }
                 notifyBoth(order, c, "投诉已处理，部分退款 " + complaint.getRefundAmount() + " 元",
                         "订单仲裁结果：部分退款 " + complaint.getRefundAmount() + " 元");
+            }
+            case "MANUAL" -> {
+                // 投诉成立 人工处理：系统不动任何资金（不退款、不结算、不扣打手），仅通知双方
+                // （订单进度已由 arbitrateOrder 记录“仲裁结果: MANUAL”）
+                notifyBoth(order, c, "投诉成立，客服将为您人工处理赔付",
+                        "订单仲裁结果：投诉成立，相关扣款由客服人工处理");
             }
             case "REJECT" -> {
                 // 驳回投诉：将订单状态改为CONFIRMED并触发结算
@@ -219,6 +238,27 @@ public class CsComplaintController {
             handlePlayerPenalty(c.getOrderId(), complaint.getPlayerPenalty());
         }
 
+        return R.ok();
+    }
+
+    /**
+     * 确认人工处理完成：运营人工调整完打手/老板余额后，填写备注并标记完成
+     * body: { remark: '主打手扣X、副打手扣Y、老板补Z' }
+     */
+    @OpLog(module = "complaint", operation = "确认人工处理完成")
+    @PutMapping("/{id}/manual-done")
+    public R<Void> manualDone(@PathVariable Long id, @RequestBody java.util.Map<String, String> body) {
+        Complaint c = complaintService.getById(id);
+        if (c == null) return R.fail("投诉不存在");
+        if (!"PENDING".equals(c.getManualStatus())) return R.fail("该投诉无待人工处理事项");
+        String remark = body == null ? null : body.get("remark");
+        if (remark == null || remark.isBlank()) return R.fail("请填写人工处理备注");
+        if (remark.length() > 500) return R.fail("备注不能超过500字");
+        c.setManualStatus("DONE");
+        c.setManualRemark(remark.trim());
+        c.setManualDoneAt(LocalDateTime.now());
+        c.setManualOperatorId(SecurityUtils.getUserId());
+        complaintService.updateById(c);
         return R.ok();
     }
 

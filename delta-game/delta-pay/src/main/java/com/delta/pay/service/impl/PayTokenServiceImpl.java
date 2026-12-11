@@ -20,7 +20,7 @@ import java.util.concurrent.TimeUnit;
 import java.security.SecureRandom;
 
 /**
- * payToken 紧凑格式：orderId.userId.exp.jti.sig
+ * payToken 紧凑格式：订单 orderId.userId.exp.jti.sig；充值 R.paymentId.userId.exp.jti.sig
  * sig = base64url(HMAC-SHA256(orderId.userId.exp.jti, secret) 取前16字节)
  * <p>
  * 安全策略：签名 + 未过期即校验通过（主防线是调用方另行校验的订单状态）；
@@ -55,7 +55,7 @@ public class PayTokenServiceImpl implements PayTokenService {
 
     @Override
     public String issue(Long orderId, Long userId) {
-        checkAndIncrementRateLimit(orderId);
+        checkAndIncrementRateLimit(String.valueOf(orderId));
 
         long exp = Instant.now().getEpochSecond() + ttlSeconds;
         String jti = randomJti();
@@ -66,23 +66,64 @@ public class PayTokenServiceImpl implements PayTokenService {
     }
 
     @Override
+    public String issueRecharge(Long paymentId, Long userId) {
+        // 按用户限流，避免换金额反复创建支付单绕过订单维度的次数限制
+        checkAndIncrementRateLimit("recharge:" + userId);
+
+        long exp = Instant.now().getEpochSecond() + ttlSeconds;
+        String jti = randomJti();
+        String token = buildRechargeTokenForTest(paymentId, userId, exp, jti);
+
+        redis.opsForValue().setIfAbsent(TOKEN_KEY_PREFIX + jti, "R" + paymentId, Duration.ofSeconds(ttlSeconds));
+        return token;
+    }
+
+    @Override
+    public String reissue(PayTokenPayload payload) {
+        long exp = Instant.now().getEpochSecond() + ttlSeconds;
+        String jti = randomJti();
+        String token;
+        String redisValue;
+        if (PayTokenPayload.BIZ_RECHARGE.equals(payload.bizType())) {
+            token = buildRechargeTokenForTest(payload.orderId(), payload.userId(), exp, jti);
+            redisValue = "R" + payload.orderId();
+        } else {
+            token = buildTokenForTest(payload.orderId(), payload.userId(), exp, jti);
+            redisValue = String.valueOf(payload.orderId());
+        }
+        // 与签发相同：jti 只做辅助记录，写失败也不影响签名校验
+        redis.opsForValue().setIfAbsent(TOKEN_KEY_PREFIX + jti, redisValue, Duration.ofSeconds(ttlSeconds));
+        return token;
+    }
+
+    @Override
     public PayTokenPayload verify(String token) {
         if (token == null || token.isBlank()) {
             throw new BusinessException("token不能为空");
         }
         String[] parts = token.split("\\.");
+        // 充值：R.paymentId.userId.exp.jti.sig；订单仍是 5 段，避免老链接失效
+        if (parts.length == 6 && "R".equals(parts[0])) {
+            return verifySigned(parts[1], parts[2], parts[3], parts[4], parts[5],
+                    "R." + parts[1] + "." + parts[2] + "." + parts[3] + "." + parts[4],
+                    PayTokenPayload.BIZ_RECHARGE);
+        }
         if (parts.length != 5) {
             throw new BusinessException("token格式错误");
         }
 
-        Long orderId = parseLong(parts[0]);
-        Long userId = parseLong(parts[1]);
-        long exp = parseLong(parts[2]);
-        String jti = parts[3];
-        String sig = parts[4];
+        return verifySigned(parts[0], parts[1], parts[2], parts[3], parts[4],
+                parts[0] + "." + parts[1] + "." + parts[2] + "." + parts[3],
+                PayTokenPayload.BIZ_ORDER);
+    }
 
-        String body = orderId + "." + userId + "." + exp + "." + jti;
-        String expectedSig = sign(body);
+    private PayTokenPayload verifySigned(String idText, String userText, String expText, String jti, String sig,
+                                         String signedBody, String bizType) {
+        Long id = parseLong(idText);
+        Long userId = parseLong(userText);
+        long exp = parseLong(expText);
+
+        String expectedSig = sign(signedBody);
         if (!MessageDigest.isEqual(expectedSig.getBytes(StandardCharsets.UTF_8), sig.getBytes(StandardCharsets.UTF_8))) {
             throw new BusinessException("token签名无效");
         }
@@ -94,7 +135,7 @@ public class PayTokenServiceImpl implements PayTokenService {
             throw new BusinessException("token已过期");
         }
 
-        return new PayTokenPayload(orderId, userId, exp, jti);
+        return new PayTokenPayload(id, userId, exp, jti, bizType);
     }
 
     /**
@@ -105,8 +146,13 @@ public class PayTokenServiceImpl implements PayTokenService {
         return body + "." + sign(body);
     }
 
-    private void checkAndIncrementRateLimit(Long orderId) {
-        String key = RATE_LIMIT_KEY_PREFIX + orderId;
+    String buildRechargeTokenForTest(Long paymentId, Long userId, long exp, String jti) {
+        String body = "R." + paymentId + "." + userId + "." + exp + "." + jti;
+        return body + "." + sign(body);
+    }
+
+    private void checkAndIncrementRateLimit(String subject) {
+        String key = RATE_LIMIT_KEY_PREFIX + subject;
         Long count = redis.opsForValue().increment(key);
         if (count == null) {
             return;

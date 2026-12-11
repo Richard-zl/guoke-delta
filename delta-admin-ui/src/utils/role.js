@@ -50,9 +50,10 @@ export function canAdjustUserBalance(role) {
   return value === 'admin' || value === 'cs'
 }
 
-/** 用户积分：仅管理员 */
+/** 用户积分：管理员、客服 */
 export function canAdjustUserPoints(role) {
-  return normalizeRole(role) === 'admin'
+  const value = normalizeRole(role)
+  return value === 'admin' || value === 'cs'
 }
 
 /** 优惠券发放和失效：管理员、客服 */
@@ -79,6 +80,12 @@ export function canAdjustPlayerFund(role) {
 }
 
 export function canUseChat(role) {
+  const value = normalizeRole(role)
+  return value === 'admin' || value === 'cs'
+}
+
+/** 强制改派、强制退款：管理员、客服 */
+export function canForceOrder(role) {
   const value = normalizeRole(role)
   return value === 'admin' || value === 'cs'
 }

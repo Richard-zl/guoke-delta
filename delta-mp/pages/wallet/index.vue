@@ -3,6 +3,7 @@
     <view class="balance-card">
       <text class="label">账户余额（元）</text>
       <text class="amount">{{balance}}</text>
+      <view class="recharge-btn" @click="goRecharge">充值</view>
     </view>
     <view class="section-title">交易记录</view>
     <scroll-view scroll-y class="list" @scrolltolower="loadMore">
@@ -16,7 +17,7 @@
 </template>
 <script setup>
 import { ref } from 'vue'
-import { onLoad, onShow } from '@dcloudio/uni-app'
+import { onShow } from '@dcloudio/uni-app'
 import EmptyState from '@/components/EmptyState.vue'
 import { getWallet } from '@/api/user'
 import { getTransactions } from '@/api/pay'
@@ -42,15 +43,18 @@ const transactions = ref([])
 const pageNum = ref(1)
 const loading = ref(false)
 const finished = ref(false)
-onLoad(async () => {
+onShow(async () => {
   if (await blockIfUnderReview()) return
-  const w = await getWallet(); balance.value = Number(w.data?.balance||0).toFixed(2)
+  const w = await getWallet()
+  balance.value = Number(w.data?.balance || 0).toFixed(2)
+  pageNum.value = 1
+  finished.value = false
   loadData()
 })
 
-onShow(async () => {
-  if (await blockIfUnderReview()) return
-})
+function goRecharge() {
+  uni.navigateTo({ url: '/pages/wallet/recharge' })
+}
 async function loadData() {
   loading.value = true
   const res = await getTransactions({ pageNum:pageNum.value, pageSize:20 })
@@ -63,7 +67,7 @@ function loadMore() { if (!loading.value && !finished.value) { pageNum.value++; 
 </script>
 <style lang="scss" scoped>
 .wallet-page { background: #f1f5f9; min-height: 100vh; }
-.balance-card { background:linear-gradient(135deg, #ff4544, #e63939); color:#ffffff; padding:48rpx 32rpx; border-radius:16rpx; margin:24rpx; .label { font-size:26rpx; display:block; margin-bottom:16rpx; opacity:0.9; } .amount { font-size:56rpx; font-weight:bold; } }
+.balance-card { background:linear-gradient(135deg, #ff4544, #e63939); color:#ffffff; padding:48rpx 32rpx; border-radius:16rpx; margin:24rpx; position:relative; .label { font-size:26rpx; display:block; margin-bottom:16rpx; opacity:0.9; } .amount { font-size:56rpx; font-weight:bold; } .recharge-btn { position:absolute; right:32rpx; bottom:40rpx; height:64rpx; line-height:64rpx; padding:0 36rpx; border-radius:999rpx; background:#ffffff; color:#ff4544; font-size:28rpx; font-weight:bold; } }
 .section-title { padding:24rpx; font-size:30rpx; font-weight:bold; color:#ff4544; }
 .tx-item { display:flex; justify-content:space-between; padding:24rpx; background:#ffffff; border-bottom:1rpx solid #f1f5f9; .tx-type { font-size:28rpx; color:#1e293b; } .tx-remark { font-size:22rpx; color:#94a3b8; margin-left:12rpx; } .tx-amount { font-size:28rpx; color:#1e293b; &.income { color:#07c160; } } .tx-time { font-size:22rpx; color:#94a3b8; display:block; text-align:right; } }
 .list { height:calc(100vh - 400rpx); }

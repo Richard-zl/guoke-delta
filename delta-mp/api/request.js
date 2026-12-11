@@ -82,6 +82,11 @@ export function request(options) {
       }
     }
 
+    // #region agent log
+    const dbgHadToken = auth ? !!getTokenByRole(currentRole) : null
+    try{fetch('http://127.0.0.1:7483/ingest/a5ae96eb-ffee-4248-b076-9b231c264d33',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'e90d0f'},body:JSON.stringify({sessionId:'e90d0f',runId:'pre-fix',hypothesisId:'H1,H3,H4',location:'request.js:send',message:'request sent',data:{url,role:currentRole,auth,hadToken:dbgHadToken,appRole:uni.getStorageSync('app_role'),userTok:!!uni.getStorageSync('user_token'),playerTok:!!uni.getStorageSync('player_token'),csTok:!!uni.getStorageSync('cs_token')},timestamp:Date.now()})}).catch(()=>{})}catch(e){}
+    // #endregion
+
     const _startTime = Date.now()
     let finalUrl = `${BASE_URL}${url}`
     let bodyData = data
@@ -110,6 +115,11 @@ export function request(options) {
         const elapsed = Date.now() - _startTime
         const { statusCode, data: resData } = res
         const isOk = statusCode === 200 && (resData?.code === 0 || resData?.code === 200)
+        // #region agent log
+        if (statusCode === 401 || resData?.code === 401) {
+          try{fetch('http://127.0.0.1:7483/ingest/a5ae96eb-ffee-4248-b076-9b231c264d33',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'e90d0f'},body:JSON.stringify({sessionId:'e90d0f',runId:'pre-fix',hypothesisId:'H2,H3,H4',location:'request.js:401',message:'401 received',data:{url,role:currentRole,statusCode,code:resData?.code,hadToken:dbgHadToken,appRole:uni.getStorageSync('app_role'),userTokNow:!!uni.getStorageSync('user_token'),playerTokNow:!!uni.getStorageSync('player_token'),csTokNow:!!uni.getStorageSync('cs_token')},timestamp:Date.now()})}).catch(()=>{})}catch(e){}
+        }
+        // #endregion
         devLog(
           `%c[REQ <<<] ${method} ${url} ${elapsed}ms [${statusCode}]`,
           isOk ? 'color:#52c41a;font-weight:bold' : 'color:#ff4d4f;font-weight:bold',
@@ -158,6 +168,9 @@ export function request(options) {
  * 处理未授权
  */
 function handleUnauthorized(role) {
+  // #region agent log
+  try{fetch('http://127.0.0.1:7483/ingest/a5ae96eb-ffee-4248-b076-9b231c264d33',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'e90d0f'},body:JSON.stringify({sessionId:'e90d0f',runId:'pre-fix',hypothesisId:'H2,H3',location:'request.js:handleUnauthorized',message:'handleUnauthorized entered',data:{role,handling:_handlingUnauthorized,userTokNow:!!uni.getStorageSync('user_token'),appRole:uni.getStorageSync('app_role')},timestamp:Date.now()})}).catch(()=>{})}catch(e){}
+  // #endregion
   // 防止多个并发401请求重复触发弹出和跳转
   if (_handlingUnauthorized) return
   _handlingUnauthorized = true

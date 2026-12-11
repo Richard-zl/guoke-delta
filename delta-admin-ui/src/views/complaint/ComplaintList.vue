@@ -9,6 +9,11 @@
             <el-option label="已解决" value="RESOLVED" /><el-option label="申诉中" value="APPEALING" />
           </el-select>
         </el-form-item>
+        <el-form-item>
+          <el-select v-model="query.manualStatus" placeholder="人工处理" clearable style="width: 140px">
+            <el-option label="待人工处理" value="PENDING" /><el-option label="人工已完成" value="DONE" />
+          </el-select>
+        </el-form-item>
         <el-form-item><el-button type="primary" @click="fetchData">查询</el-button></el-form-item>
       </el-form>
       <el-table :data="list" v-loading="loading" stripe>
@@ -22,11 +27,20 @@
             <el-tag :type="STATUS_TAG_TYPE[row.status] || 'info'" size="small">{{ STATUS_TEXT[row.status] || row.status }}</el-tag>
           </template>
         </el-table-column>
+        <el-table-column label="人工处理" width="100">
+          <template #default="{ row }">
+            <el-tag v-if="row.manualStatus" :type="row.manualStatus === 'PENDING' ? 'danger' : 'success'" size="small">
+              {{ MANUAL_STATUS_TEXT[row.manualStatus] }}
+            </el-tag>
+            <span v-else>-</span>
+          </template>
+        </el-table-column>
         <el-table-column prop="createdAt" label="创建时间" width="170" />
-        <el-table-column label="操作" width="200" fixed="right">
+        <el-table-column label="操作" width="260" fixed="right">
           <template #default="{ row }">
             <el-button v-if="row.status === 'PENDING'" link type="primary" @click="handleProcess(row)">受理</el-button>
             <el-button v-if="row.status === 'PROCESSING' || row.status === 'APPEALING'" link type="success" @click="openResolveDialog(row)">仲裁</el-button>
+            <el-button v-if="row.manualStatus === 'PENDING'" link type="warning" @click="openManualDialog(row)">确认人工处理</el-button>
             <el-button link type="info" @click="showDetail(row)">详情</el-button>
           </template>
         </el-table-column>
@@ -95,6 +109,13 @@
           <el-descriptions-item label="处理说明" :span="2">
             {{ detailData.complaint.resultReason || '-' }}
           </el-descriptions-item>
+          <el-descriptions-item label="人工处理" :span="2" v-if="detailData.complaint.manualStatus">
+            <el-tag :type="detailData.complaint.manualStatus === 'PENDING' ? 'danger' : 'success'" size="small">
+              {{ MANUAL_STATUS_TEXT[detailData.complaint.manualStatus] }}
+            </el-tag>
+            <span v-if="detailData.complaint.manualRemark" style="margin-left:8px">{{ detailData.complaint.manualRemark }}</span>
+            <span v-if="detailData.complaint.manualDoneAt" style="margin-left:8px;color:#999">（{{ detailData.complaint.manualDoneAt }}）</span>
+          </el-descriptions-item>
         </el-descriptions>
 
         <div style="margin-top:16px">
@@ -120,9 +141,13 @@
           <el-radio-group v-model="resolveForm.result">
             <el-radio value="FULL_REFUND">全额退款</el-radio>
             <el-radio value="PARTIAL_REFUND">部分退款</el-radio>
+            <el-radio value="MANUAL">投诉成立 人工处理</el-radio>
             <el-radio value="REDO">重新服务</el-radio>
             <el-radio value="REJECT">驳回投诉</el-radio>
           </el-radio-group>
+          <div v-if="resolveForm.result === 'MANUAL'" style="font-size:12px;color:#e6a23c;line-height:1.5;margin-top:4px">
+            系统不会自动退款/扣款/结算，请仲裁后人工调整打手与老板余额，并在列表中点击「确认人工处理」留痕。
+          </div>
         </el-form-item>
         <el-form-item label="退款金额" v-if="resolveForm.result === 'PARTIAL_REFUND'">
           <el-input-number v-model="resolveForm.refundAmount" :min="0" :precision="2" />
@@ -137,6 +162,19 @@
         <el-form-item label="处理说明"><el-input v-model="resolveForm.resultReason" type="textarea" :rows="3" placeholder="请输入处理说明" /></el-form-item>
       </el-form>
       <template #footer><el-button @click="resolveVisible = false">取消</el-button><el-button type="primary" :loading="submitting" @click="handleResolve">确认仲裁</el-button></template>
+    </el-dialog>
+    <!-- 确认人工处理弹窗 -->
+    <el-dialog v-model="manualVisible" title="确认人工处理完成" width="500px">
+      <el-form label-width="90px">
+        <el-form-item label="处理备注">
+          <el-input v-model="manualRemark" type="textarea" :rows="4" maxlength="500" show-word-limit
+                    placeholder="如：主打手A扣50元、副打手B扣20元，已给老板余额充值70元" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="manualVisible = false">取消</el-button>
+        <el-button type="primary" :loading="submitting" @click="handleManualDone">确认已处理</el-button>
+      </template>
     </el-dialog>
     <!-- 创建投诉工单弹窗 -->
     <el-dialog v-model="createVisible" title="创建投诉工单" width="600px" destroy-on-close>
@@ -195,13 +233,14 @@
 </template>
 <script setup>
 import { ref, reactive, onMounted } from 'vue'
-import { csComplaintList, csComplaintProcess, csComplaintResolve, csComplaintCreate, csUserList, csOrderList, csComplaintDetail } from '@/api/business'
+import { csComplaintList, csComplaintProcess, csComplaintResolve, csComplaintManualDone, csComplaintCreate, csUserList, csOrderList, csComplaintDetail } from '@/api/business'
 import { ElMessage } from 'element-plus'
 import Pagination from '@/components/Pagination.vue'
 
 const STATUS_TEXT = { PENDING: '待处理', PROCESSING: '处理中', RESOLVED: '已解决', APPEALING: '申诉中' }
 const STATUS_TAG_TYPE = { PENDING: 'danger', PROCESSING: 'warning', RESOLVED: 'success', APPEALING: 'danger' }
-const RESULT_TEXT = { FULL_REFUND: '全额退款', PARTIAL_REFUND: '部分退款', REJECT: '驳回投诉', REDO: '重新服务' }
+const RESULT_TEXT = { FULL_REFUND: '全额退款', PARTIAL_REFUND: '部分退款', MANUAL: '投诉成立 人工处理', REJECT: '驳回投诉', REDO: '重新服务' }
+const MANUAL_STATUS_TEXT = { PENDING: '待人工处理', DONE: '人工已完成' }
 const PENALTY_TEXT = { NONE: '无', WARNING: '警告', FREEZE: '冻结账号' }
 const ORDER_STATUS = {
   PENDING_PAYMENT: '待支付', PAID: '待接单', ASSIGNED: '已指派', ACCEPTED: '已接单',
@@ -211,7 +250,7 @@ const ORDER_STATUS = {
 }
 
 const loading = ref(false), list = ref([]), total = ref(0), submitting = ref(false)
-const query = reactive({ pageNum: 1, pageSize: 10, status: '' })
+const query = reactive({ pageNum: 1, pageSize: 10, status: '', manualStatus: '' })
 
 async function fetchData() { loading.value = true; try { const res = await csComplaintList(query); list.value = res.data.records; total.value = Number(res.data.total) } finally { loading.value = false } }
 async function handleProcess(row) { await csComplaintProcess(row.id, ''); ElMessage.success('已受理'); fetchData() }
@@ -238,6 +277,18 @@ async function handleResolve() {
       playerPenalty: resolveForm.playerPenalty
     })
     ElMessage.success('仲裁完成'); resolveVisible.value = false; fetchData()
+  } finally { submitting.value = false }
+}
+
+// 确认人工处理完成
+const manualVisible = ref(false), manualId = ref(null), manualRemark = ref('')
+function openManualDialog(row) { manualId.value = row.id; manualRemark.value = ''; manualVisible.value = true }
+async function handleManualDone() {
+  if (!manualRemark.value.trim()) return ElMessage.warning('请填写处理备注')
+  submitting.value = true
+  try {
+    await csComplaintManualDone(manualId.value, manualRemark.value.trim())
+    ElMessage.success('已标记人工处理完成'); manualVisible.value = false; fetchData()
   } finally { submitting.value = false }
 }
 

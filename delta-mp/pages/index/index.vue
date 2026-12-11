@@ -323,6 +323,9 @@ async function loadData() {
 }
 
 onShow(() => {
+  // #region agent log
+  try{fetch('http://127.0.0.1:7483/ingest/a5ae96eb-ffee-4248-b076-9b231c264d33',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'e90d0f'},body:JSON.stringify({sessionId:'e90d0f',runId:'pre-fix',hypothesisId:'H1,H5',location:'index/index.vue:onShow',message:'home onShow',data:{appRole:uni.getStorageSync('app_role'),userTok:!!uni.getStorageSync('user_token'),playerTok:!!uni.getStorageSync('player_token'),csTok:!!uni.getStorageSync('cs_token'),storeToken:!!useUserStore().token},timestamp:Date.now()})}).catch(()=>{})}catch(e){}
+  // #endregion
   loadData()
   if (useUserStore().token) {
     getRemind({ loading: false }).then(res => {

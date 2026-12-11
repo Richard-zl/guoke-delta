@@ -22,6 +22,7 @@ import com.delta.order.service.OrderProgressService;
 import com.delta.order.service.OrderService;
 import com.delta.order.service.RefundRequestService;
 import com.delta.player.entity.Player;
+import com.delta.player.service.OfflinePlayerRules;
 import com.delta.player.service.PlayerService;
 import com.delta.player.service.PlayerWorkStatusService;
 import com.delta.system.service.SysConfigService;
@@ -229,8 +230,13 @@ public class PlayerOrderController {
             return R.fail("被邀请打手不可用");
         }
 
-        // 自定义分成金额校验
+        // 自定义分成金额校验：线下签约打手只能走比例分成
         if ("CUSTOM".equals(req.getSplitType())) {
+            boolean anyOffline = isOfflineSigned(playerId) || isOfflineSigned(req.getInviteePlayerId());
+            String blocked = OfflinePlayerRules.customSplitBlocked(anyOffline);
+            if (blocked != null) {
+                return R.fail(blocked);
+            }
             if (req.getCustomAmount() == null || req.getCustomAmount().compareTo(java.math.BigDecimal.ZERO) <= 0) {
                 return R.fail("自定义分成金额必须大于0");
             }
@@ -627,6 +633,12 @@ public class PlayerOrderController {
             orderPlayerService.updateById(op);
         }
         return teammates;
+    }
+
+    /** 打手是否线下签约。 */
+    private boolean isOfflineSigned(Long id) {
+        Player player = playerService.getById(id);
+        return player != null && Integer.valueOf(1).equals(player.getOfflineSigned());
     }
 
     private void addProgress(Long orderId, String type, String operatorType, Long operatorId, String content) {

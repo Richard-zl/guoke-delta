@@ -12,9 +12,16 @@ import com.delta.order.service.OrderProgressService;
 import com.delta.order.service.OrderQueryBuilder;
 import com.delta.order.service.OrderService;
 import com.delta.common.annotation.OpLog;
+import com.delta.common.exception.BusinessException;
 import com.delta.common.security.utils.SecurityUtils;
+import com.delta.pay.service.PaymentService;
+import com.delta.system.entity.Admin;
+import com.delta.system.service.AdminService;
+import com.delta.system.support.AdminRoleCodes;
 import lombok.RequiredArgsConstructor;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 
@@ -25,6 +32,8 @@ public class AdminOrderController {
     private final OrderService orderService;
     private final OrderProgressService orderProgressService;
     private final OrderDisplayEnricher orderDisplayEnricher;
+    private final PaymentService paymentService;
+    private final AdminService adminService;
 
     @GetMapping("/list")
     public R<Page<Order>> list(PageQuery query,
@@ -83,6 +92,50 @@ public class AdminOrderController {
         String remark = body != null ? body.get("remark") : null;
         orderService.csCancelOrder(id, SecurityUtils.getUserId(), remark);
         return R.ok();
+    }
+
+    @OpLog(module = "order", operation = "强制改派")
+    @PostMapping("/{id}/force-reassign/{playerId}")
+    public R<Void> forceReassign(@PathVariable Long id, @PathVariable Long playerId,
+                                 @RequestParam(required = false) Long playerId2,
+                                 @RequestBody Map<String, String> body) {
+        requireStaff();
+        String reason = body == null ? null : body.get("reason");
+        orderService.forceReassign(id, playerId, playerId2, "ADMIN", SecurityUtils.getUserId(), reason);
+        return R.ok();
+    }
+
+    @OpLog(module = "order", operation = "强制退款")
+    @PostMapping("/{id}/force-refund")
+    @Transactional(rollbackFor = Exception.class)
+    public R<Void> forceRefund(@PathVariable Long id, @RequestBody Map<String, String> body) {
+        requireStaff();
+        String reason = body == null ? null : body.get("reason");
+        BigDecimal amount = parseAmount(body == null ? null : body.get("amount"));
+        // 先校验状态和金额、关闭申请，再由支付模块完成退款
+        orderService.prepareForceRefund(id, amount, SecurityUtils.getUserId(), reason);
+        paymentService.refundByOrderId(id, amount, "后台强制退款：" + reason);
+        return R.ok();
+    }
+
+    /** 只有数据库角色为管理员或客服的账号能操作，运营和店长的 token 同为管理员，拦不住。 */
+    private void requireStaff() {
+        Admin admin = adminService.getById(SecurityUtils.getUserId());
+        String code = admin == null ? "" : AdminRoleCodes.toCode(admin.getRole());
+        if (!"ADMIN".equals(code) && !"CS".equals(code)) {
+            throw new BusinessException("无权操作");
+        }
+    }
+
+    private BigDecimal parseAmount(String raw) {
+        if (raw == null || raw.isBlank()) {
+            throw new BusinessException("请填写退款金额");
+        }
+        try {
+            return new BigDecimal(raw.trim());
+        } catch (NumberFormatException ex) {
+            throw new BusinessException("退款金额格式不正确");
+        }
     }
 
     @OpLog(module = "order", operation = "手动结单")

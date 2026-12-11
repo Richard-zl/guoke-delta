@@ -41,6 +41,20 @@ class PayTokenServiceImplTest {
         PayTokenPayload p = service.verify(token);
         assertEquals(1001L, p.orderId());
         assertEquals(2002L, p.userId());
+        assertEquals(PayTokenPayload.BIZ_ORDER, p.bizType());
+    }
+
+    @Test
+    void issueRecharge_then_verify_roundTrip() {
+        when(valueOps.setIfAbsent(anyString(), anyString(), any())).thenReturn(true);
+        String token = service.issueRecharge(88L, 2002L);
+        assertTrue(token.startsWith("R."));
+        assertEquals(6, token.split("\\.").length);
+        assertTrue(token.length() < 120);
+        PayTokenPayload p = service.verify(token);
+        assertEquals(88L, p.orderId());
+        assertEquals(2002L, p.userId());
+        assertEquals(PayTokenPayload.BIZ_RECHARGE, p.bizType());
     }
 
     @Test
@@ -55,5 +69,17 @@ class PayTokenServiceImplTest {
     void verify_expired_throws() {
         String token = service.buildTokenForTest(1L, 2L, Instant.now().getEpochSecond() - 10, "abcdefgh");
         assertThrows(BusinessException.class, () -> service.verify(token));
+    }
+
+    @Test
+    void reissue_extendsExpiry() {
+        when(valueOps.setIfAbsent(anyString(), anyString(), any())).thenReturn(true);
+        String token = service.buildTokenForTest(1L, 2L, Instant.now().getEpochSecond() + 5, "abcdefghij");
+        PayTokenPayload old = service.verify(token);
+        String renewed = service.reissue(old);
+        PayTokenPayload fresh = service.verify(renewed);
+        assertEquals(old.orderId(), fresh.orderId());
+        assertEquals(old.userId(), fresh.userId());
+        assertTrue(fresh.exp() > old.exp());
     }
 }

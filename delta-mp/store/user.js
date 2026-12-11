@@ -49,6 +49,9 @@ export const useUserStore = defineStore('user', () => {
     token.value = data.token
     setUserToken(data.token)
     userInfo.value = data
+    // #region agent log
+    try{fetch('http://127.0.0.1:7483/ingest/a5ae96eb-ffee-4248-b076-9b231c264d33',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'e90d0f'},body:JSON.stringify({sessionId:'e90d0f',runId:'pre-fix',hypothesisId:'H5',location:'user.js:applyLoginResult',message:'login token saved',data:{hasTokenInVar:!!data.token,readBackOk:!!uni.getStorageSync('user_token'),appRole:uni.getStorageSync('app_role')},timestamp:Date.now()})}).catch(()=>{})}catch(e){}
+    // #endregion
     const chatStore = useChatStore()
     chatStore.fetchMessageUnreadCount()
   }

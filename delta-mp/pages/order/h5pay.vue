@@ -25,8 +25,8 @@
       <image class="full-icon" src="/static/icons/安全认证.svg" mode="aspectFit" />
       <text class="full-title">支付成功</text>
       <PriceText :value="order?.amount" :size="52" />
-      <text v-if="order?.orderNo" class="order-no">订单号 {{ order.orderNo }}</text>
-      <view class="btn-pay" @click="handleBackToMiniProgram">打开小程序查看订单</view>
+      <text v-if="order?.orderNo" class="order-no">{{ isRecharge ? '充值单号' : '订单号' }} {{ order.orderNo }}</text>
+      <view class="btn-pay" @click="handleBackToMiniProgram">{{ isRecharge ? '打开小程序查看余额' : '打开小程序查看订单' }}</view>
       <text class="fallback-text">{{ fallbackText }}</text>
     </view>
 
@@ -37,7 +37,7 @@
         <PriceText :value="order?.amount" :size="60" />
         <text v-if="order?.productName" class="product-name">{{ order.productName }}</text>
         <text v-if="!expired" class="countdown">支付剩余时间 {{ formatCountdown }}</text>
-        <text v-else class="countdown expired">订单已超时，请返回小程序重新发起</text>
+        <text v-else class="countdown expired">{{ isRecharge ? '充值已超时，请返回小程序重新发起' : '订单已超时，请返回小程序重新发起' }}</text>
       </view>
 
       <!-- 优惠券：下单时已绑定，H5 只读，禁止改券（Spec 决议 #2） -->
@@ -85,7 +85,8 @@ const errorMsg = ref('请返回微信小程序重新发起支付')
 const countdown = ref(0)
 const expired = ref(false)
 const paying = ref(false)
-const fallbackText = '请返回微信小程序查看订单'
+const isRecharge = computed(() => order.value?.productName === '账户充值')
+const fallbackText = computed(() => isRecharge.value ? '请返回微信小程序查看余额' : '请返回微信小程序查看订单')
 let timer = null
 
 const formatCountdown = computed(() => {
@@ -113,17 +114,25 @@ onLoad(async (opts = {}) => {
     return
   }
 
-  const incomingToken = opts.token || sessionStorage.getItem('h5pay_token') || ''
-  if (!incomingToken) {
+  // search 里还有本次 token 时，index.html / App.vue 会改写地址并刷新，这次不能查单也不能消费 code
+  const pendingSearch = new URLSearchParams(location.search || '')
+  if (pendingSearch.get('token') || (pendingSearch.get('code') && pendingSearch.get('state'))) {
+    return
+  }
+
+  // 只用本次链接上的 token。没有 code 时不读 sessionStorage，否则会命中上一次已过期的支付
+  const entry = resolvePayEntry(opts)
+  if (!entry.token) {
+    sessionStorage.removeItem('h5pay_token')
     showError('链接无效', '未获取到支付信息，请返回微信小程序重新发起支付')
     return
   }
-  token.value = incomingToken
-  sessionStorage.setItem('h5pay_token', incomingToken)
+  token.value = entry.token
+  sessionStorage.setItem('h5pay_token', entry.token)
 
   try {
-    if (opts.code) {
-      const res = await h5Oauth(opts.code)
+    if (entry.code) {
+      const res = await h5Oauth(entry.code)
       openid.value = res.data.openid
       sessionStorage.setItem('h5pay_openid', openid.value)
       cleanOauthQueryFromUrl()
@@ -160,9 +169,30 @@ function cleanOauthQueryFromUrl() {
 }
 
 /**
+ * 解析本次要使用的 payToken。
+ * 授权回调的 state、以及链接 ?token= 优先于 hash 里可能残留的旧 token。
+ * sessionStorage 只在「带回了 code、但 state 丢了」时兜底，避免无 token 的打开误用过期凭证。
+ */
+function resolvePayEntry(opts) {
+  const search = new URLSearchParams(location.search || '')
+  const hashQuery = (location.hash || '').split('?')[1] || ''
+  const hashParams = new URLSearchParams(hashQuery)
+  const code = opts.code || search.get('code') || hashParams.get('code') || ''
+  let urlToken = search.get('token') || ''
+  if (!urlToken && code) {
+    urlToken = search.get('state') || hashParams.get('state') || ''
+  }
+  if (!urlToken) {
+    urlToken = opts.token || hashParams.get('token') || ''
+  }
+  const stored = code ? (sessionStorage.getItem('h5pay_token') || '') : ''
+  return { token: urlToken || stored, code }
+}
+
+/**
  * 轻量 snsapi_base 静默授权。
  * 注意：微信 redirect_uri 不能带 hash，否则回调会丢路由导致白屏；
- * 回调落到 /h5/?code&state，由 App.vue 再跳进本页（见 consumeH5OauthCallback）。
+ * 回调落到 /h5/?code&state，由 index.html 在启动前写进本页路由。
  */
 async function redirectToOAuth() {
   try {
@@ -186,10 +216,11 @@ async function loadOrder() {
   const res = await h5Order(token.value)
   order.value = res.data
   if (order.value.status !== 'PENDING_PAYMENT') {
+    const recharge = order.value.productName === '账户充值'
     if (order.value.status === 'PAID') {
-      showError('订单已支付', '该订单已支付成功，无需重复支付')
+      showError(recharge ? '充值已完成' : '订单已支付', recharge ? '余额已到账，请返回小程序查看' : '该订单已支付成功，无需重复支付')
     } else {
-      showError('订单状态已变更', '请返回微信小程序查看订单最新状态')
+      showError(recharge ? '充值状态已变更' : '订单状态已变更', recharge ? '请返回微信小程序重新发起充值' : '请返回微信小程序查看订单最新状态')
     }
     return
   }
@@ -276,9 +307,9 @@ function handleBackToMiniProgram() {
     return
   }
   uni.setClipboardData({
-    data: fallbackText,
+    data: fallbackText.value,
     success: () => uni.showToast({ title: '已复制，请打开微信小程序查看', icon: 'none' }),
-    fail: () => uni.showToast({ title: fallbackText, icon: 'none' })
+    fail: () => uni.showToast({ title: fallbackText.value, icon: 'none' })
   })
 }
 // #endif
@@ -294,7 +325,7 @@ async function handlePay() {
     state.value = 'success'
   } catch (e) {
     if (e && e.code === 4010) {
-      showError('订单已支付', '该订单已支付成功，无需重复支付')
+      showError(isRecharge.value ? '充值已完成' : '订单已支付', isRecharge.value ? '该充值已支付成功，无需重复支付' : '该订单已支付成功，无需重复支付')
     } else if (e && e.errMsg && /cancel/i.test(e.errMsg)) {
       uni.showToast({ title: '已取消支付', icon: 'none' })
     } else {

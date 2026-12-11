@@ -1,6 +1,7 @@
 package com.delta.pay.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.delta.common.enums.OrderStatusEnum;
 import com.delta.common.event.BusinessEvent;
@@ -19,6 +20,7 @@ import com.delta.product.service.ProductService;
 import com.delta.product.service.TrialOrderService;
 import com.delta.system.service.SysConfigService;
 import com.delta.user.entity.Wallet;
+import com.delta.user.service.PointsService;
 import com.delta.user.service.WalletService;
 import com.wechat.pay.java.core.notification.NotificationParser;
 import com.wechat.pay.java.core.notification.RequestParam;
@@ -35,12 +37,18 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.Duration;
 import java.time.LocalDateTime;
 
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class PaymentServiceImpl extends ServiceImpl<PaymentMapper, Payment> implements PaymentService {
+    /** 用户自助充值，支付成功后入余额并按储值规则赠积分 */
+    public static final String BIZ_WALLET_RECHARGE = "WALLET_RECHARGE";
+    private static final BigDecimal RECHARGE_MIN = new BigDecimal("1.00");
+    private static final BigDecimal RECHARGE_MAX = new BigDecimal("50000.00");
     private final TransactionService transactionService;
     private final OrderService orderService;
     private final OrderProgressService orderProgressService;
@@ -53,6 +61,7 @@ public class PaymentServiceImpl extends ServiceImpl<PaymentMapper, Payment> impl
     private final ApplicationEventPublisher eventPublisher;
     private final CouponService couponService;
     private final TrialOrderService trialOrderService;
+    private final PointsService pointsService;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -124,6 +133,58 @@ public class PaymentServiceImpl extends ServiceImpl<PaymentMapper, Payment> impl
         payment.setStatus("PAYING");
         save(payment);
         return payment;
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public Payment createWalletRechargePayment(Long userId, BigDecimal amount) {
+        BigDecimal normalized = normalizeRechargeAmount(amount);
+        Payment payment = new Payment();
+        payment.setPaymentNo(IdGenerator.nextPaymentNo());
+        payment.setOrderId(null);
+        payment.setUserId(userId);
+        payment.setBizType(BIZ_WALLET_RECHARGE);
+        payment.setAmount(normalized);
+        payment.setPayMethod("WECHAT");
+        payment.setStatus("PAYING");
+        save(payment);
+        return payment;
+    }
+
+    @Override
+    public Payment requirePayingRecharge(Long paymentId, Long userId) {
+        Payment payment = getById(paymentId);
+        if (payment == null || !BIZ_WALLET_RECHARGE.equals(payment.getBizType())) {
+            throw new BusinessException("充值单不存在");
+        }
+        if (!userId.equals(payment.getUserId())) {
+            throw new BusinessException("无权操作");
+        }
+        if ("PAID".equals(payment.getStatus())) {
+            throw new BusinessException(4010, "该充值已支付，请勿重复支付");
+        }
+        if (!"PAYING".equals(payment.getStatus())) {
+            throw new BusinessException("充值状态已变更，请返回小程序重新发起");
+        }
+        return payment;
+    }
+
+    /** 充值金额：1～50000 元，最多两位小数。服务端为准，不信任前端。 */
+    private BigDecimal normalizeRechargeAmount(BigDecimal amount) {
+        if (amount == null) {
+            throw new BusinessException("请输入充值金额");
+        }
+        if (amount.scale() > 2) {
+            throw new BusinessException("充值金额最多保留两位小数");
+        }
+        BigDecimal normalized = amount.setScale(2, RoundingMode.UNNECESSARY);
+        if (normalized.compareTo(RECHARGE_MIN) < 0) {
+            throw new BusinessException("充值金额不能低于1元");
+        }
+        if (normalized.compareTo(RECHARGE_MAX) > 0) {
+            throw new BusinessException("单笔充值不能超过50000元");
+        }
+        return normalized;
     }
 
     @Override
@@ -253,6 +314,12 @@ public class PaymentServiceImpl extends ServiceImpl<PaymentMapper, Payment> impl
                     .eq(Payment::getPaymentNo, outTradeNo));
             if (payment == null || "PAID".equals(payment.getStatus())) return;
 
+            // 余额充值没有订单，入账后直接结束，避免走到订单支付逻辑
+            if (BIZ_WALLET_RECHARGE.equals(payment.getBizType())) {
+                creditWalletRecharge(payment, transactionId, transaction);
+                return;
+            }
+
             Order order = payment.getOrderId() != null ? orderService.getById(payment.getOrderId()) : null;
             if (order != null && OrderStatusEnum.PENDING_PAYMENT.name().equals(order.getStatus())) {
                 validateTrialOrderPayment(order, order.getUserId(), order.getId());
@@ -331,8 +398,27 @@ public class PaymentServiceImpl extends ServiceImpl<PaymentMapper, Payment> impl
             log.warn("退款跳过: 未找到已支付记录, orderId={}", orderId);
             return;
         }
+        refundByOrderId(orderId, payment.getAmount(), reason);
+    }
 
-        processRefund(payment, payment.getAmount(), reason);
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void refundByOrderId(Long orderId, BigDecimal refundAmount, String reason) {
+        Payment payment = getOne(new LambdaQueryWrapper<Payment>()
+                .eq(Payment::getOrderId, orderId)
+                .eq(Payment::getStatus, "PAID")
+                .last("LIMIT 1"));
+        if (payment == null) {
+            throw new BusinessException("没有可退款的支付记录");
+        }
+        if (refundAmount == null || refundAmount.signum() <= 0) {
+            throw new BusinessException("退款金额必须大于0");
+        }
+        if (refundAmount.compareTo(payment.getAmount()) > 0) {
+            throw new BusinessException("退款金额不可超过支付金额");
+        }
+
+        processRefund(payment, refundAmount, reason);
 
         Order order = orderService.getById(orderId);
         if (order != null) {
@@ -387,6 +473,55 @@ public class PaymentServiceImpl extends ServiceImpl<PaymentMapper, Payment> impl
 
         payment.setStatus("REFUNDED");
         updateById(payment);
+    }
+
+    /**
+     * 服务号支付成功后把充值金额计入用户余额，并按储值规则赠积分。
+     * 用状态条件更新保证微信重复回调只入账一次。
+     */
+    private void creditWalletRecharge(Payment payment, String transactionId, Transaction wxTransaction) {
+        Integer paidFen = wxTransaction.getAmount() == null ? null : wxTransaction.getAmount().getTotal();
+        int expectFen = payment.getAmount().movePointRight(2).intValueExact();
+        if (paidFen == null || paidFen != expectFen) {
+            log.error("充值回调金额不一致 paymentNo={}, expectFen={}, paidFen={}", payment.getPaymentNo(), expectFen, paidFen);
+            throw new BusinessException("充值金额不一致");
+        }
+
+        String lockKey = "wallet:" + payment.getUserId();
+        Boolean locked = redisTemplate.opsForValue().setIfAbsent(lockKey, "1", Duration.ofSeconds(10));
+        if (Boolean.FALSE.equals(locked)) {
+            throw new BusinessException("钱包处理中，请稍后重试");
+        }
+        try {
+            boolean marked = update(new LambdaUpdateWrapper<Payment>()
+                    .eq(Payment::getId, payment.getId())
+                    .eq(Payment::getStatus, "PAYING")
+                    .set(Payment::getStatus, "PAID")
+                    .set(Payment::getWxTransactionId, transactionId)
+                    .set(Payment::getPaidAt, LocalDateTime.now()));
+            if (!marked) {
+                log.info("充值单已处理，跳过 paymentNo={}", payment.getPaymentNo());
+                return;
+            }
+
+            Wallet wallet = walletService.getByUserId(payment.getUserId());
+            if (wallet == null) {
+                walletService.initWallet(payment.getUserId());
+                wallet = walletService.getByUserId(payment.getUserId());
+            }
+            BigDecimal before = wallet.getBalance() == null ? BigDecimal.ZERO : wallet.getBalance();
+            BigDecimal after = before.add(payment.getAmount());
+            wallet.setBalance(after);
+            walletService.updateById(wallet);
+
+            transactionService.record("RECHARGE", "USER", payment.getUserId(), payment.getAmount(),
+                    before, after, null, payment.getId(), null, "账户充值");
+            pointsService.addPointsByRecharge(payment.getUserId(), payment.getAmount());
+            log.info("账户充值到账 userId={}, amount={}, paymentNo={}",
+                    payment.getUserId(), payment.getAmount(), payment.getPaymentNo());
+        } finally {
+            redisTemplate.delete(lockKey);
+        }
     }
 
     private void validateTrialOrderPayment(Order order, Long userId, Long orderId) {

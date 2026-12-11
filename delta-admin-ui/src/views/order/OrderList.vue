@@ -100,7 +100,9 @@
             <el-button link type="primary" @click="showDetail(row.id)">详情</el-button>
             <el-button link type="primary" @click="copyDispatchInfo(row)">复制信息派单</el-button>
             <el-button v-if="canAssign(row)" link type="warning" @click="openAssignDialog(row)">{{ row.status === 'ASSIGNED' ? '重新指派' : '指派' }}</el-button>
-            <el-button v-if="['ASSIGNED','IN_PROGRESS'].includes(row.status)" link type="danger" @click="handleRefund(row)">退款</el-button>
+            <el-button v-else-if="canForce(row)" link type="warning" @click="openForceAssign(row)">强制改派</el-button>
+            <el-button v-if="canNormalRefund(row)" link type="danger" @click="handleRefund(row)">退款</el-button>
+            <el-button v-else-if="canForce(row)" link type="danger" @click="handleForceRefund(row)">强制退款</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -260,8 +262,11 @@
       </div>
     </el-dialog>
 
-    <el-dialog v-model="refundVisible" title="订单退款" width="480px" @closed="resetRefund">
-      <p class="refund-tip">订单将被取消并退回支付金额，请选择退款原因。</p>
+    <el-dialog v-model="refundVisible" :title="refundForce ? '强制退款' : '订单退款'" width="480px" @closed="resetRefund">
+      <p class="refund-tip">{{ refundForce ? '订单将直接退款并结束，可填写部分金额。' : '订单将被取消并退回支付金额，请选择退款原因。' }}</p>
+      <el-form-item v-if="refundForce" label="退款金额">
+        <el-input v-model="refundAmount" type="number" placeholder="不超过订单金额" />
+      </el-form-item>
       <div class="reason-list">
         <el-radio-group v-model="refundReason">
           <el-radio v-for="item in refundReasons" :key="item" :value="item">{{ item }}</el-radio>
@@ -287,10 +292,10 @@
 import { ref, reactive, onMounted, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useOrderNotifyStore } from '@/stores/orderNotify'
-import { adminOrderList, adminOrderDetail, adminOrderAssign, adminOrderRefund, adminOrderConfirm, adminOrderProgress, playerAssignList, csOrderList, csOrderDetail, csOrderAssign, csOrderRefund, csOrderConfirm, csOrderProgress, adminUserList, csUserList } from '@/api/business'
+import { adminOrderList, adminOrderDetail, adminOrderAssign, adminOrderRefund, adminOrderForceReassign, adminOrderForceRefund, adminOrderConfirm, adminOrderProgress, playerAssignList, csOrderList, csOrderDetail, csOrderAssign, csOrderRefund, csOrderForceReassign, csOrderForceRefund, csOrderConfirm, csOrderProgress, adminUserList, csUserList } from '@/api/business'
 import { getProductList } from '@/api/product'
 import { useUserStore } from '@/stores/user'
-import { useAdminApi, shouldMaskUserPhone, formatPhone } from '@/utils/role'
+import { useAdminApi, shouldMaskUserPhone, formatPhone, canForceOrder } from '@/utils/role'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import Pagination from '@/components/Pagination.vue'
 import { workStatusMeta, formatActiveOrders, isPlayerSelectable, isPlayerRowDimmed, guardPlayerSelection } from '@/utils/playerWorkStatus'
@@ -668,6 +673,18 @@ function canAssign(row) {
   return (row.status === 'PAID' && !row.playerId) || row.status === 'ASSIGNED'
 }
 
+// 普通退款入口覆盖的状态，其余进行中状态走强制退款
+function canNormalRefund(row) {
+  return ['ASSIGNED', 'IN_PROGRESS'].includes(row.status)
+}
+
+// 强制改派、强制退款覆盖的状态，仅管理员和客服可见
+const FORCE_STATUSES = ['PAID', 'ASSIGNED', 'ACCEPTED', 'WAITING_TEAMMATE', 'IN_PROGRESS', 'COMPLETED']
+const allowForce = canForceOrder(userStore.role)
+function canForce(row) {
+  return allowForce && FORCE_STATUSES.includes(row.status)
+}
+
 /** 已选打手展示：优先昵称，无昵称时再显示 ID */
 function formatSelectedPlayer(name, id) {
   if (name) return name
@@ -773,16 +790,42 @@ function selectAssistPlayer(player) {
   ElMessage.success(`已选择辅助打手：${formatSelectedPlayer(selectedAssistPlayerName.value, selectedAssistPlayer.value)}`)
 }
 
+function openForceAssign(row) {
+  openAssignDialog(row)
+  assignMode.value = 'force'
+}
+
 async function submitAssign() {
   if (!selectedMainPlayer.value) {
     ElMessage.warning('请选择主接打手')
     return
   }
-  const msg = `确认指派？\n主接打手：${formatSelectedPlayer(selectedMainPlayerName.value, selectedMainPlayer.value)}\n辅助打手：${selectedAssistPlayer.value ? formatSelectedPlayer(selectedAssistPlayerName.value, selectedAssistPlayer.value) : '无'}`
-  await ElMessageBox.confirm(msg, '指派确认', { type: 'info' })
-  const assignFn = adminApi ? adminOrderAssign : csOrderAssign
-  await assignFn(assignOrderId.value, selectedMainPlayer.value, selectedAssistPlayer.value)
-  ElMessage.success(assignMode.value === 'reassign' ? '重新指派成功' : '指派成功')
+  let reason = ''
+  if (assignMode.value === 'force') {
+    // 强制改派必须填写原因
+    try {
+      const res = await ElMessageBox.prompt('请填写改派原因', '强制改派', {
+        confirmButtonText: '确认改派',
+        cancelButtonText: '取消',
+        inputValidator: (value) => (value && value.trim() ? true : '请填写改派原因')
+      })
+      reason = res.value.trim()
+    } catch {
+      return
+    }
+  } else {
+    const msg = `确认指派？\n主接打手：${formatSelectedPlayer(selectedMainPlayerName.value, selectedMainPlayer.value)}\n辅助打手：${selectedAssistPlayer.value ? formatSelectedPlayer(selectedAssistPlayerName.value, selectedAssistPlayer.value) : '无'}`
+    await ElMessageBox.confirm(msg, '指派确认', { type: 'info' })
+  }
+  const assignFn = assignMode.value === 'force'
+    ? (adminApi ? adminOrderForceReassign : csOrderForceReassign)
+    : (adminApi ? adminOrderAssign : csOrderAssign)
+  if (assignMode.value === 'force') {
+    await assignFn(assignOrderId.value, selectedMainPlayer.value, selectedAssistPlayer.value, reason)
+  } else {
+    await assignFn(assignOrderId.value, selectedMainPlayer.value, selectedAssistPlayer.value)
+  }
+  ElMessage.success(assignMode.value === 'assign' ? '指派成功' : '重新指派成功')
   assignVisible.value = false
   fetchData()
 }
@@ -790,21 +833,38 @@ async function submitAssign() {
 const refundReasons = ['无人接单', '下错订单', '更换订单', '客人原因', '投诉退款', '重复下单', '打手无法服务', '协商一致']
 const refundVisible = ref(false)
 const refundOrderId = ref(null)
+const refundOrderAmount = ref(0)
 const refundReason = ref('')
 const refundCustom = ref('')
 const refundSubmitting = ref(false)
+const refundForce = ref(false)
+const refundAmount = ref('')
 
 function handleRefund(row) {
+  openRefund(row, false)
+}
+
+function handleForceRefund(row) {
+  openRefund(row, true)
+}
+
+function openRefund(row, force) {
   refundOrderId.value = row.id
+  refundOrderAmount.value = Number(row.amount) || 0
   refundReason.value = ''
   refundCustom.value = ''
+  refundForce.value = force
+  refundAmount.value = force ? String(row.amount ?? '') : ''
   refundVisible.value = true
 }
 
 function resetRefund() {
   refundOrderId.value = null
+  refundOrderAmount.value = 0
   refundReason.value = ''
   refundCustom.value = ''
+  refundForce.value = false
+  refundAmount.value = ''
 }
 
 function buildRefundRemark() {
@@ -825,10 +885,26 @@ async function submitRefund() {
     ElMessage.warning('请填写其他原因')
     return
   }
+  if (refundForce.value) {
+    const amount = Number(refundAmount.value)
+    if (!amount || amount <= 0) {
+      ElMessage.warning('退款金额必须大于0')
+      return
+    }
+    if (amount > refundOrderAmount.value) {
+      ElMessage.warning('退款金额不可超过订单金额')
+      return
+    }
+  }
   refundSubmitting.value = true
   try {
-    const fn = adminApi ? adminOrderRefund : csOrderRefund
-    await fn(refundOrderId.value, remark)
+    if (refundForce.value) {
+      const fn = adminApi ? adminOrderForceRefund : csOrderForceRefund
+      await fn(refundOrderId.value, refundAmount.value, remark)
+    } else {
+      const fn = adminApi ? adminOrderRefund : csOrderRefund
+      await fn(refundOrderId.value, remark)
+    }
     ElMessage.success('退款已提交')
     refundVisible.value = false
     fetchData()

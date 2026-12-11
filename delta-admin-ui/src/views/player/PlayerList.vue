@@ -34,6 +34,13 @@
           </template>
         </el-table-column>
         <el-table-column prop="nickname" label="昵称" width="140" />
+        <el-table-column label="签约" width="80">
+          <template #default="{ row }">
+            <el-tag :type="row.offlineSigned === 1 ? 'warning' : 'info'" size="small">
+              {{ row.offlineSigned === 1 ? '线下' : '线上' }}
+            </el-tag>
+          </template>
+        </el-table-column>
         <el-table-column prop="phone" label="手机号" width="130" />
         <el-table-column prop="realName" label="真实姓名" width="100" />
         <el-table-column prop="level" label="等级" width="80" />
@@ -164,6 +171,10 @@
           </el-form-item>
           <el-form-item label="等级">
             <el-input v-model.number="editForm.level" type="number" placeholder="等级" min="0" />
+          </el-form-item>
+          <el-form-item label="签约类型">
+            <el-switch v-model="editForm.offlineSigned" :active-value="1" :inactive-value="0"
+              active-text="线下" inactive-text="线上" />
           </el-form-item>
         </template>
       </el-form>
@@ -471,12 +482,13 @@ async function showDetail(id) {
 // 编辑打手
 const editVisible = ref(false)
 const editSaving = ref(false)
-const editForm = reactive({ id: null, nickname: '', realName: '', level: null })
+const editForm = reactive({ id: null, nickname: '', realName: '', level: null, offlineSigned: 0 })
 function openEditDialog(row) {
   editForm.id = row.id
   editForm.nickname = row.nickname || ''
   editForm.realName = row.realName || ''
   editForm.level = row.level ?? null
+  editForm.offlineSigned = row.offlineSigned === 1 ? 1 : 0
   editVisible.value = true
 }
 async function handleEditSave() {
@@ -487,7 +499,8 @@ async function handleEditSave() {
       await adminPlayerUpdate(editForm.id, {
         nickname: editForm.nickname,
         realName: editForm.realName,
-        level: editForm.level
+        level: editForm.level,
+        offlineSigned: editForm.offlineSigned
       })
     } else {
       await csPlayerUpdateNickname(editForm.id, editForm.nickname)

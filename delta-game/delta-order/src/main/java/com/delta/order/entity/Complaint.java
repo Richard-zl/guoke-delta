@@ -25,6 +25,14 @@ public class Complaint extends BaseEntity {
     private BigDecimal refundAmount;
     private String resultReason;
     private String playerPenalty;
+    /** 人工处理状态：PENDING 待处理 / DONE 已完成（仅 result=MANUAL 时有值） */
+    private String manualStatus;
+    /** 人工处理备注（如：主打手扣X、副打手扣Y、老板补Z） */
+    private String manualRemark;
+    /** 人工处理完成时间 */
+    private LocalDateTime manualDoneAt;
+    /** 确认人工处理完成的操作人 */
+    private Long manualOperatorId;
     private Long operatorId;
     private LocalDateTime resolvedAt;
     private String appealReason;

@@ -34,8 +34,15 @@ public class PlayerController {
     public R<PlayerProfileVO> profile() {
         Long playerId = SecurityUtils.getUserId();
         Player player = playerService.getById(playerId);
+        // 离职删除后再入驻会分配新的打手 ID。用户端点进来时，token 里是用户 ID，不能再拿它当打手主键。
+        if (player == null && "USER".equals(SecurityUtils.getUserType())) {
+            User linkedUser = userService.getById(playerId);
+            if (linkedUser != null && linkedUser.getOpenid() != null && !linkedUser.getOpenid().isBlank()) {
+                player = playerService.getByOpenid(linkedUser.getOpenid());
+            }
+        }
         if (player == null) return R.fail(1002, "打手记录不存在");
-        PlayerWallet wallet = playerWalletService.getByPlayerId(playerId);
+        PlayerWallet wallet = playerWalletService.getByPlayerId(player.getId());
         PlayerProfileVO vo = new PlayerProfileVO();
         vo.setId(player.getId());
         vo.setNickname(player.getNickname());

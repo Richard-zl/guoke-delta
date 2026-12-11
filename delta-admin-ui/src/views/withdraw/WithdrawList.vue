@@ -11,9 +11,12 @@
         <el-form-item>
           <el-button type="primary" @click="fetchData">查询</el-button>
           <el-button :loading="exporting" @click="handleExport">导出表格</el-button>
+          <el-button v-if="isAdmin" type="success" :disabled="!selected.length" @click="handleBatchApprove">批量同意</el-button>
+          <el-button v-if="isAdmin" type="danger" :disabled="!selected.length" @click="handleBatchReject">批量拒绝</el-button>
         </el-form-item>
       </el-form>
-      <el-table :data="list" v-loading="loading" stripe>
+      <el-table ref="tableRef" :data="list" v-loading="loading" stripe @selection-change="onSelect">
+        <el-table-column type="selection" width="48" :selectable="canSelect" />
         <el-table-column prop="id" label="ID" width="80" />
         <el-table-column label="打手" min-width="150">
           <template #default="{ row }">
@@ -75,8 +78,8 @@
         </div>
       </div>
       <el-form label-width="100px" style="margin-top:16px">
-        <el-form-item label="打款凭证"><ImageUpload v-model="approveForm.proofImage" /></el-form-item>
-        <el-form-item label="打款时间"><el-date-picker v-model="approveForm.processedAt" type="datetime" placeholder="选择打款时间" value-format="YYYY-MM-DD HH:mm:ss" style="width:100%" /></el-form-item>
+        <el-form-item label="打款凭证"><ImageUpload v-model="approveForm.proofImage" /><div class="field-hint">选填</div></el-form-item>
+        <el-form-item label="打款时间"><el-date-picker v-model="approveForm.processedAt" type="datetime" placeholder="不填则使用当前时间" value-format="YYYY-MM-DD HH:mm:ss" style="width:100%" /></el-form-item>
         <el-form-item label="打款备注"><el-input v-model="approveForm.remark" type="textarea" :rows="2" placeholder="选填" /></el-form-item>
       </el-form>
       <template #footer>
@@ -103,15 +106,25 @@
 </template>
 <script setup>
 import { ref, reactive, onMounted } from 'vue'
-import { adminWithdrawList, adminWithdrawProcess, adminWithdrawReject, csWithdrawList, csWithdrawApprove, csWithdrawReject } from '@/api/business'
+import { adminWithdrawList, adminWithdrawProcess, adminWithdrawReject, adminWithdrawBatchApprove, adminWithdrawBatchReject, csWithdrawList, csWithdrawApprove, csWithdrawReject } from '@/api/business'
 import { useUserStore } from '@/stores/user'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import Pagination from '@/components/Pagination.vue'
 import ImageUpload from '@/components/ImageUpload.vue'
 import { exportCsv, fetchAllRecords } from '@/utils/exportTable'
 const userStore = useUserStore()
 const isAdmin = userStore.role === 'admin'
 const loading = ref(false), list = ref([]), total = ref(0)
+const tableRef = ref(null)
+const selected = ref([])
+function canSelect(row) { return row.status === 'PENDING' }
+function onSelect(rows) { selected.value = rows }
+function totalAmount(rows) {
+  return rows.reduce((sum, row) => sum + Number(row.amount || 0), 0).toFixed(2)
+}
+function batchSummary(data) {
+  return `成功 ${data.successCount} 条，跳过 ${data.skippedCount} 条，失败 ${data.failedCount} 条`
+}
 const exporting = ref(false)
 const query = reactive({ pageNum: 1, pageSize: 10, status: '' })
 async function fetchData() {
@@ -120,6 +133,8 @@ async function fetchData() {
     const fn = isAdmin ? adminWithdrawList : csWithdrawList
     const res = await fn(query)
     list.value = res.data.records; total.value = Number(res.data.total)
+    selected.value = []
+    tableRef.value?.clearSelection()
   } finally { loading.value = false }
 }
 
@@ -154,10 +169,13 @@ function openApproveDialog(row) {
   approveVisible.value = true
 }
 async function handleApprove() {
-  if (!approveForm.proofImage) return ElMessage.warning('请上传打款凭证')
   approveSubmitting.value = true
   try {
-    const data = { proofImage: approveForm.proofImage, processedAt: approveForm.processedAt, payMethod: approveForm.remark }
+    const data = {
+      proofImage: approveForm.proofImage || null,
+      processedAt: approveForm.processedAt || null,
+      payMethod: approveForm.remark || null,
+    }
     if (isAdmin) await adminWithdrawProcess(approveId.value, data)
     else await csWithdrawApprove(approveId.value, data)
     ElMessage.success('已同意打款'); approveVisible.value = false; fetchData()
@@ -173,6 +191,42 @@ async function handleReject() {
   else await csWithdrawReject(rejectId.value, rejectReason.value)
   ElMessage.success('已拒绝'); rejectVisible.value = false; fetchData()
 }
+function showBatchResult(data) {
+  const text = batchSummary(data)
+  if (data.failedCount > 0) ElMessage.warning(text)
+  else ElMessage.success(text)
+}
+async function handleBatchApprove() {
+  const rows = selected.value
+  try {
+    await ElMessageBox.confirm(`确认同意 ${rows.length} 笔提现，合计 ¥${totalAmount(rows)}？`, '批量同意', { type: 'warning' })
+    const res = await adminWithdrawBatchApprove(rows.map((row) => row.id))
+    showBatchResult(res.data)
+    fetchData()
+  } catch (error) {
+    if (error === 'cancel' || error === 'close') return
+  }
+}
+async function handleBatchReject() {
+  const rows = selected.value
+  try {
+    const result = await ElMessageBox.prompt(`将拒绝 ${rows.length} 笔提现，合计 ¥${totalAmount(rows)}。拒绝原因可以不填。`, '批量拒绝', {
+      confirmButtonText: '确认拒绝',
+      cancelButtonText: '取消',
+      inputType: 'textarea',
+      inputPlaceholder: '选填',
+      inputValue: '',
+    })
+    const res = await adminWithdrawBatchReject(rows.map((row) => row.id), result.value || '')
+    showBatchResult(res.data)
+    fetchData()
+  } catch (error) {
+    if (error === 'cancel' || error === 'close') return
+  }
+}
 onMounted(fetchData)
 </script>
-<style scoped>.search-form { margin-bottom: 16px; }</style>
+<style scoped>
+.search-form { margin-bottom: 16px; }
+.field-hint { color: #999; font-size: 12px; line-height: 1.4; }
+</style>

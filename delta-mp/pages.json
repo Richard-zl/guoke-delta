@@ -55,6 +55,10 @@
       "style": { "navigationBarTitleText": "我的钱包", "navigationBarTextStyle": "black", "backgroundColor": "#f1f5f9", "backgroundColorTop": "#f1f5f9", "backgroundColorBottom": "#f1f5f9" }
     },
     {
+      "path": "pages/wallet/recharge",
+      "style": { "navigationBarTitleText": "余额充值", "navigationBarTextStyle": "black", "backgroundColor": "#f1f5f9", "backgroundColorTop": "#f1f5f9", "backgroundColorBottom": "#f1f5f9" }
+    },
+    {
       "path": "pages/mine/index",
       "style": { "navigationBarTitleText": "我的", "navigationBarTextStyle": "black", "backgroundColor": "#f1f5f9", "backgroundColorTop": "#f1f5f9", "backgroundColorBottom": "#f1f5f9", "initialRenderingCache": "static" }
     },

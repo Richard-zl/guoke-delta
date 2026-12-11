@@ -1,6 +1,7 @@
 package com.delta.order.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.delta.common.constant.PlayerOccupancyConstants;
 import com.delta.common.enums.OrderStatusEnum;
@@ -14,8 +15,11 @@ import com.delta.order.dto.CreateOrderRequest;
 import com.delta.order.entity.Order;
 import com.delta.order.entity.OrderPlayer;
 import com.delta.order.entity.OrderProgress;
+import com.delta.order.entity.PlayerReplaceRequest;
 import com.delta.order.mapper.OrderMapper;
+import com.delta.order.service.OrderForceRules;
 import com.delta.order.service.OrderPlayerService;
+import com.delta.order.service.PlayerReplaceRequestService;
 import com.delta.common.service.CouponDiscountRules;
 import com.delta.order.service.RefundApproveReasons;
 import com.delta.order.service.OrderProgressService;
@@ -64,6 +68,7 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
     private final MemberDiscountService memberDiscountService;
     private final ProductVariantService productVariantService;
     private final RefundRequestService refundRequestService;
+    private final PlayerReplaceRequestService playerReplaceRequestService;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -396,6 +401,94 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
             eventPublisher.publishEvent(new BusinessEvent(this, "ORDER_ASSIGNED",
                     "PLAYER", playerId2, orderId, "您被指派为协助打手"));
         }
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void forceReassign(Long orderId, Long playerId, Long playerId2,
+                              String operatorType, Long operatorId, String reason) {
+        if (reason == null || reason.isBlank()) {
+            throw new BusinessException("请填写改派原因");
+        }
+        Order order = getById(orderId);
+        if (order == null) throw new BusinessException("订单不存在");
+        String blocked = OrderForceRules.reassignAllowed(order.getStatus());
+        if (blocked != null) throw new BusinessException(blocked);
+
+        // 关掉还悬着的申请，避免改派后申请单状态对不上
+        refundRequestService.closePendingAsApproved(orderId, operatorId, "强制改派，关闭退款申请");
+        closePendingReplace(orderId, operatorId, "强制改派，关闭换人申请");
+
+        // 已接单及之后的状态，先清空打手退回待接单，再走现有指派
+        if (OrderForceRules.needsReset(order.getStatus())) {
+            resetToPaid(order, operatorId, reason);
+        }
+        assignOrder(orderId, playerId, playerId2, operatorType, operatorId);
+        eventPublisher.publishEvent(new BusinessEvent(this, "ORDER_REASSIGNED",
+                "USER", order.getUserId(), orderId, "打手已更换"));
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public Long prepareForceRefund(Long orderId, BigDecimal amount, Long operatorId, String reason) {
+        if (reason == null || reason.isBlank()) {
+            throw new BusinessException("请填写退款原因");
+        }
+        Order order = getById(orderId);
+        if (order == null) throw new BusinessException("订单不存在");
+        String blocked = OrderForceRules.refundAllowed(order.getStatus(), amount, order.getAmount());
+        if (blocked != null) throw new BusinessException(blocked);
+
+        Long playerId = order.getPlayerId();
+        // 先关申请，退款落库由支付模块完成
+        refundRequestService.closePendingAsApproved(orderId, operatorId, "强制退款：" + reason);
+        closePendingReplace(orderId, operatorId, "强制退款，关闭换人申请");
+        if (playerId != null) {
+            eventPublisher.publishEvent(new BusinessEvent(this, "ORDER_REFUNDED",
+                    "PLAYER", playerId, orderId, "订单已退款，原因：" + reason));
+        }
+        return playerId;
+    }
+
+    /** 清空打手和队友，订单退回待接单。 */
+    private void resetToPaid(Order order, Long operatorId, String reason) {
+        String from = order.getStatus();
+        Long oldPlayerId = order.getPlayerId();
+        orderPlayerService.update(null, new LambdaUpdateWrapper<OrderPlayer>()
+                .eq(OrderPlayer::getOrderId, order.getId())
+                .in(OrderPlayer::getStatus, "ACCEPTED", "INVITED")
+                .set(OrderPlayer::getStatus, "REPLACED"));
+        // playerName、playerName2 是列表展示字段，不在订单表里，清空打手 ID 即可
+        update(null, new LambdaUpdateWrapper<Order>()
+                .eq(Order::getId, order.getId())
+                .set(Order::getPlayerId, null)
+                .set(Order::getPlayerId2, null)
+                .set(Order::getAssignTime, null)
+                .set(Order::getAcceptTime, null)
+                .set(Order::getStartTime, null)
+                .set(Order::getCompleteTime, null)
+                .set(Order::getTeammateDeadline, null)
+                .set(Order::getAutoConfirmDeadline, null)
+                .set(Order::getDesignatedPlayerId, null)
+                .set(Order::getStatus, OrderStatusEnum.PAID.name())
+                .set(Order::getUpdatedAt, LocalDateTime.now()));
+        addProgress(order.getId(), from, OrderStatusEnum.PAID.name(), "CS", operatorId,
+                "强制改派，清空打手：" + reason);
+        if (oldPlayerId != null) {
+            eventPublisher.publishEvent(new BusinessEvent(this, "PLAYER_REPLACED",
+                    "PLAYER", oldPlayerId, order.getId(), "您已被更换，订单将由其他打手接手"));
+        }
+    }
+
+    /** 关闭该订单未处理的换人申请。 */
+    private void closePendingReplace(Long orderId, Long operatorId, String remark) {
+        playerReplaceRequestService.update(null, new LambdaUpdateWrapper<PlayerReplaceRequest>()
+                .eq(PlayerReplaceRequest::getOrderId, orderId)
+                .eq(PlayerReplaceRequest::getStatus, "PENDING")
+                .set(PlayerReplaceRequest::getStatus, "REJECTED")
+                .set(PlayerReplaceRequest::getOperatorId, operatorId)
+                .set(PlayerReplaceRequest::getOperatorRemark, remark)
+                .set(PlayerReplaceRequest::getProcessedAt, LocalDateTime.now()));
     }
 
     @Override

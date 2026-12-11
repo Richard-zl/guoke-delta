@@ -32,9 +32,13 @@
         <view class="result-options">
           <view class="opt" :class="{active: resolveForm.result==='FULL_REFUND'}" @click="resolveForm.result='FULL_REFUND'">全额退款</view>
           <view class="opt" :class="{active: resolveForm.result==='PARTIAL_REFUND'}" @click="resolveForm.result='PARTIAL_REFUND'">部分退款</view>
+          <view class="opt" :class="{active: resolveForm.result==='MANUAL'}" @click="resolveForm.result='MANUAL'">投诉成立 人工处理</view>
           <view class="opt" :class="{active: resolveForm.result==='REDO'}" @click="resolveForm.result='REDO'">重新服务</view>
           <view class="opt" :class="{active: resolveForm.result==='REJECT'}" @click="resolveForm.result='REJECT'">驳回投诉</view>
         </view>
+      </view>
+      <view v-if="resolveForm.result==='MANUAL'" class="form-item">
+        <text class="label" style="color:#ff9900">系统不会自动退款/扣款，请仲裁后由运营在后台人工调整余额</text>
       </view>
       <view v-if="resolveForm.result==='PARTIAL_REFUND'" class="form-item">
         <text class="label">退款金额</text>
@@ -62,6 +66,7 @@
       <view v-if="complaint.resultReason" class="info-row"><text class="label">处理说明</text><text class="value">{{ complaint.resultReason }}</text></view>
       <view v-if="complaint.refundAmount" class="info-row"><text class="label">退款金额</text><text class="value" style="color:#ee0a24;font-weight:bold">¥{{ Number(complaint.refundAmount).toFixed(2) }}</text></view>
       <view v-if="complaint.playerPenalty && complaint.playerPenalty !== 'NONE'" class="info-row"><text class="label">接单员处罚</text><text class="value">{{ PENALTY_TEXT[complaint.playerPenalty] || complaint.playerPenalty }}</text></view>
+      <view v-if="complaint.manualStatus" class="info-row"><text class="label">人工处理</text><text class="value">{{ complaint.manualStatus === 'DONE' ? '已完成' : '待处理' }}{{ complaint.manualRemark ? '：' + complaint.manualRemark : '' }}</text></view>
       <view v-if="complaint.resolvedAt" class="info-row"><text class="label">处理时间</text><text class="value">{{ formatTime(complaint.resolvedAt) }}</text></view>
     </view>
   </view>
@@ -80,7 +85,7 @@ const { pageBlocked } = useAuditPageGuard()
 const COMPLAINT_TYPE_TEXT = { SERVICE_QUALITY: '服务质量', ACCOUNT_ISSUE: '账号问题', DELAY: '进度延迟', FRAUD: '欺诈', OTHER: '其他' }
 const COMPLAINT_STATUS_TEXT = { PENDING: '待处理', PROCESSING: '处理中', RESOLVED: '已解决', REJECTED: '已驳回', APPEALING: '申诉中' }
 const COMPLAINT_STATUS_COLOR = { PENDING: '#ee0a24', PROCESSING: '#ff9900', RESOLVED: '#07c160', REJECTED: '#999', APPEALING: '#ee0a24' }
-const RESULT_TEXT = { FULL_REFUND: '全额退款', PARTIAL_REFUND: '部分退款', REJECT: '驳回投诉', REDO: '重新服务' }
+const RESULT_TEXT = { FULL_REFUND: '全额退款', PARTIAL_REFUND: '部分退款', MANUAL: '投诉成立 人工处理', REJECT: '驳回投诉', REDO: '重新服务' }
 const PENALTY_TEXT = { NONE: '无', WARNING: '警告', FREEZE: '冻结账号' }
 
 const complaint = ref(null)

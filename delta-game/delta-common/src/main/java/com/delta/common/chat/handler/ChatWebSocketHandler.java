@@ -6,6 +6,7 @@ import com.delta.common.chat.domain.entity.ChatSession;
 import com.delta.common.chat.service.ChatServiceImpl;
 import com.delta.common.chat.util.ChatParticipantId;
 import com.delta.common.security.service.TokenService;
+import com.delta.common.security.utils.AuthDebugLog;
 import com.delta.common.websocket.manager.WebSocketSessionManager;
 import io.jsonwebtoken.Claims;
 import lombok.RequiredArgsConstructor;
@@ -41,6 +42,9 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
         }
         Claims claims = tokenService.parseToken(token);
         if (claims == null) {
+            // [调试] 记录失败连接的 chatRole，用于区分是哪个端的旧 token
+            AuthDebugLog.record("W1", "ws token rejected",
+                    Map.of("chatRole", String.valueOf(extractParam(query, "chatRole"))));
             log.warn("WebSocket token解析失败, 关闭连接");
             closeQuietly(session);
             return;

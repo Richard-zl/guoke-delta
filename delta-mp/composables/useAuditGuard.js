@@ -14,6 +14,7 @@ export const AUDIT_BLOCKED_ROUTES = [
   '/pages/showcase/list',
   '/pages/showcase/detail',
   '/pages/wallet/index',
+  '/pages/wallet/recharge',
   '/pages/mine/coupon-list',
   '/pages-player/',
   '/pages-cs/'

@@ -57,6 +57,9 @@ export const useChatStore = defineStore('chat', () => {
   function connect(opts = {}) {
     const role = uni.getStorageSync('app_role') || 'user'
     const token = getTokenByRole(role)
+    // #region agent log
+    try{fetch('http://127.0.0.1:7483/ingest/a5ae96eb-ffee-4248-b076-9b231c264d33',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'e90d0f'},body:JSON.stringify({sessionId:'e90d0f',runId:'pre-fix',hypothesisId:'H1',location:'chat.js:connect',message:'ws connect attempt',data:{appRole:role,hasToken:!!token},timestamp:Date.now()})}).catch(()=>{})}catch(e){}
+    // #endregion
     if (!token) return
 
     const chatRole = opts.chatRole ?? (role === 'player' ? 'PLAYER' : role === 'cs' ? 'CS' : 'USER')

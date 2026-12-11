@@ -5,7 +5,10 @@ import com.delta.common.exception.BusinessException;
 import com.delta.order.entity.Order;
 import com.delta.order.service.OrderService;
 import com.delta.pay.domain.PayTokenPayload;
+import com.delta.pay.entity.Payment;
 import com.delta.pay.service.PayTokenService;
+import com.delta.pay.service.PaymentService;
+import com.delta.pay.service.impl.PaymentServiceImpl;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
@@ -80,6 +83,7 @@ public class WxKfService {
     private final WxKfProperties properties;
     private final PayTokenService payTokenService;
     private final OrderService orderService;
+    private final PaymentService paymentService;
     private final StringRedisTemplate redis;
     private final ObjectMapper objectMapper;
     private final HttpClient httpClient = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
@@ -88,10 +92,11 @@ public class WxKfService {
     private String h5PayBaseUrl;
 
     public WxKfService(WxKfProperties properties, PayTokenService payTokenService, OrderService orderService,
-                        StringRedisTemplate redis, ObjectMapper objectMapper) {
+                        PaymentService paymentService, StringRedisTemplate redis, ObjectMapper objectMapper) {
         this.properties = properties;
         this.payTokenService = payTokenService;
         this.orderService = orderService;
+        this.paymentService = paymentService;
         this.redis = redis;
         this.objectMapper = objectMapper;
     }
@@ -176,6 +181,11 @@ public class WxKfService {
         }
     }
 
+    /** 小程序 wx.openCustomerServiceChat 需要的企业 ID，与生成客服链接使用同一份 wx.kf.corp-id。 */
+    public String getCorpId() {
+        return properties.getCorpId() == null ? "" : properties.getCorpId().trim();
+    }
+
     /**
      * 通过 add_contact_way(scene=pay) 拿到可透传 scene_param 的客服链接，并拼上 payToken。
      * 后台手工复制的客服链接通常没有 enc_scene，拼 scene_param 也不会回传。
@@ -245,6 +255,11 @@ public class WxKfService {
             return;
         }
 
+        if (PayTokenPayload.BIZ_RECHARGE.equals(payload.bizType())) {
+            handleRechargeEnter(welcomeCode, openKfId, externalUserId, sceneParam, payload);
+            return;
+        }
+
         Order order = orderService.getById(payload.orderId());
         if (order == null) {
             deliver(welcomeCode, openKfId, externalUserId, textMsg("请回到小程序重新发起支付"));
@@ -264,10 +279,36 @@ public class WxKfService {
             return;
         }
 
-        String link = buildPayLink(sceneParam);
+        String link = payLinkFor(payload, sceneParam);
         // 产品策略：蓝字菜单进线即发；每次待支付进线都发；发完尽量分配人工；失败必暂存
         deliverPayGuide(welcomeCode, openKfId, externalUserId,
                 "订单支付", buildPayMenuDesc(order), link);
+    }
+
+    /** 充值进线：校验充值单后推送同一套 H5 支付链接，不走小程序支付。 */
+    private void handleRechargeEnter(String welcomeCode, String openKfId, String externalUserId,
+                                     String sceneParam, PayTokenPayload payload) {
+        Payment payment = paymentService.getById(payload.orderId());
+        if (payment == null || !PaymentServiceImpl.BIZ_WALLET_RECHARGE.equals(payment.getBizType())
+                || !payload.userId().equals(payment.getUserId())) {
+            deliver(welcomeCode, openKfId, externalUserId, textMsg("请回到小程序重新发起充值"));
+            return;
+        }
+        if ("PAID".equals(payment.getStatus())) {
+            deliver(welcomeCode, openKfId, externalUserId, textMsg("该充值已完成，无需重复支付"));
+            return;
+        }
+        if (!"PAYING".equals(payment.getStatus())) {
+            deliver(welcomeCode, openKfId, externalUserId, textMsg("请回到小程序重新发起充值"));
+            return;
+        }
+        if (isBlank(h5PayBaseUrl)) {
+            log.error("pay.kf.h5-pay-base-url未配置，无法生成充值链接 paymentId={}", payment.getId());
+            deliver(welcomeCode, openKfId, externalUserId, textMsg("支付链接生成失败，请稍后重试或联系客服"));
+            return;
+        }
+        String desc = "充值金额：¥" + formatAmount(payment.getAmount()) + "\n支付后余额立即到账，并按规则赠送积分";
+        deliverPayGuide(welcomeCode, openKfId, externalUserId, "账户充值", desc, payLinkFor(payload, sceneParam));
     }
 
     /**
@@ -679,10 +720,62 @@ public class WxKfService {
         return amount.setScale(2, RoundingMode.HALF_UP).toPlainString();
     }
 
-    private String buildPayLink(String payToken) {
-        String encoded = URLEncoder.encode(payToken, StandardCharsets.UTF_8);
-        String separator = h5PayBaseUrl.contains("?") ? "&" : "?";
-        return h5PayBaseUrl + separator + "token=" + encoded;
+    /**
+     * 重签后再拼链接，使用户看到消息时仍有完整有效期。重签失败则退回进线时的 token，保证链接能发出。
+     */
+    private String payLinkFor(PayTokenPayload payload, String sceneParam) {
+        try {
+            return buildPayLink(h5PayBaseUrl, payTokenService.reissue(payload));
+        } catch (Exception e) {
+            log.warn("重签支付链接失败，回退进线token reason={}", e.getMessage());
+            return buildPayLink(h5PayBaseUrl, sceneParam);
+        }
+    }
+
+    /**
+     * 客服消息里的链接不带 #。微信经常丢掉 # 后面的内容，线上 H5 又只读 hash 里的 token，
+     * 丢掉后会退回 sessionStorage 里的旧凭证。这里先打开 /api/pay/h5/open，由页面再跳进原支付路由。
+     */
+    public static String buildPayLink(String h5PayBaseUrl, String payToken) {
+        String encoded = URLEncoder.encode(payToken == null ? "" : payToken, StandardCharsets.UTF_8);
+        return siteOrigin(h5PayBaseUrl) + "/api/pay/h5/open?token=" + encoded;
+    }
+
+    /** 跳转落地页：token 放在 hash 查询上，已发布的 H5 支付页不用改也能读到。 */
+    public static String h5HashBase(String h5PayBaseUrl) {
+        String base = h5PayBaseUrl == null ? "" : h5PayBaseUrl.trim();
+        String route = "/pages/order/h5pay";
+        int hash = base.indexOf("#/");
+        String originAndPath;
+        if (hash >= 0) {
+            String after = base.substring(hash + 1);
+            int routeQuery = after.indexOf('?');
+            route = routeQuery >= 0 ? after.substring(0, routeQuery) : after;
+            originAndPath = base.substring(0, hash);
+        } else {
+            originAndPath = base;
+        }
+        int query = originAndPath.indexOf('?');
+        if (query >= 0) {
+            originAndPath = originAndPath.substring(0, query);
+        }
+        if (!originAndPath.endsWith("/")) {
+            originAndPath = originAndPath + "/";
+        }
+        if (!route.startsWith("/")) {
+            route = "/" + route;
+        }
+        return originAndPath + "#" + route;
+    }
+
+    private static String siteOrigin(String h5PayBaseUrl) {
+        String base = h5PayBaseUrl == null ? "" : h5PayBaseUrl.trim();
+        int scheme = base.indexOf("://");
+        if (scheme < 0) {
+            return "";
+        }
+        int slash = base.indexOf('/', scheme + 3);
+        return slash < 0 ? base : base.substring(0, slash);
     }
 
     private String getAccessToken() {

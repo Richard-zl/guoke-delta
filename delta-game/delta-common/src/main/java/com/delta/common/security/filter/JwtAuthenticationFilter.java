@@ -1,6 +1,7 @@
 package com.delta.common.security.filter;
 
 import com.delta.common.security.service.TokenService;
+import com.delta.common.security.utils.AuthDebugLog;
 import io.jsonwebtoken.Claims;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -24,13 +25,18 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,
                                     FilterChain chain) throws ServletException, IOException {
+        // [调试] 鉴权结果原因，仅用于 401 排查
+        String reason = request.getHeader("Authorization") == null ? "no_header" : "bad_prefix";
         String token = tokenService.getToken(request);
         if (token != null) {
+            reason = "jwt_invalid";
             Claims claims = tokenService.parseToken(token);
             if (claims != null) {
+                reason = "redis_missing";
                 String uuid = claims.get("uuid", String.class);
                 Map<String, Object> userContext = tokenService.getUserContext(uuid);
                 if (userContext != null) {
+                    reason = "authenticated";
                     // 根据 userType 构建角色权限
                     List<org.springframework.security.core.GrantedAuthority> authorities = buildAuthorities(
                             (String) userContext.get("userType"));
@@ -40,6 +46,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 }
             }
         }
+        AuthDebugLog.mark(request, reason);
         chain.doFilter(request, response);
     }
 

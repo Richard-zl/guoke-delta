@@ -12,6 +12,9 @@ export const balancePay = (orderId, couponId) => post(`/pay/balance/${orderId}`,
 /** 交易流水 */
 export const getTransactions = (params) => get('/pay/transactions', params)
 
+/** 账户充值：创建充值单并返回客服 H5 支付凭证，不走小程序支付 */
+export const createRecharge = (amount) => post('/pay/recharge', { amount })
+
 /** 签发客服会话 H5 支付用的短时效 payToken，供「联系客服支付」拉起企微客服会话携带 */
 export const getPayKfToken = (orderId) => get(`/pay/kf/token/${orderId}`)
 
