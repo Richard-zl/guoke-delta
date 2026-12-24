@@ -101,6 +101,18 @@ const routes = [
         name: 'SpendingRank',
         component: () => import('@/views/user/SpendingRank.vue'),
         meta: { title: '消费榜单', roles: ['admin', 'cs', 'operator', 'manager'] }
+      },
+      {
+        path: 'recharge-gift',
+        name: 'RechargeGiftRule',
+        component: () => import('@/views/user/RechargeGiftRule.vue'),
+        meta: { title: '充值赠送规则', roles: ['admin'] }
+      },
+      {
+        path: 'transactions',
+        name: 'UserTransactionList',
+        component: () => import('@/views/user/UserTransactionList.vue'),
+        meta: { title: '资金流水', roles: ['admin', 'operator', 'manager'] }
       }
     ]
   },

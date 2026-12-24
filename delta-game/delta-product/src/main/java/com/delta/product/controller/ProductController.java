@@ -9,6 +9,7 @@ import com.delta.product.entity.Category;
 import com.delta.product.entity.Product;
 import com.delta.product.entity.RecommendCategory;
 import com.delta.product.service.CategoryService;
+import com.delta.product.service.CouponExcludeService;
 import com.delta.product.service.ProductService;
 import com.delta.product.service.RecommendCategoryService;
 import com.delta.product.service.MemberDiscountService;
@@ -27,6 +28,7 @@ public class ProductController {
     private final CategoryService categoryService;
     private final TrialOrderService trialOrderService;
     private final MemberDiscountService memberDiscountService;
+    private final CouponExcludeService couponExcludeService;
 
     @GetMapping("/list")
     public R<Page<Product>> list(PageQuery query,
@@ -100,8 +102,12 @@ public class ProductController {
         }
         Long userId = resolveOptionalUserId();
         trialOrderService.enrichTrialInfo(product, userId);
+        if (couponExcludeService.isCouponExcluded(product)) {
+            product.setCouponAllowed(false);
+        }
         memberDiscountService.enrichMemberDiscountInfo(product, userId);
         productService.fillVariants(product);
+        productService.fillDetail(product);
         return R.ok(product);
     }
 

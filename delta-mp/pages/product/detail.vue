@@ -36,7 +36,7 @@
       </view>
     </view>
 
-    <!-- 商品信息 -->
+    <!-- 商品信息（名称区） -->
     <view class="info-card">
       <text class="product-name">{{ product.name }}</text>
       <text v-if="product.subtitle" class="product-subtitle">{{ product.subtitle }}</text>
@@ -45,10 +45,6 @@
           <text class="tag-dot">●</text>
           <text class="tag-text">{{ product.categoryName }}</text>
         </view>
-      </view>
-      <view class="desc-wrap" v-if="product.description">
-        <view class="desc-divider"></view>
-        <text class="desc">{{ product.description }}</text>
       </view>
     </view>
 
@@ -79,6 +75,11 @@
       </view>
     </view>
 
+    <!-- 商品简介 -->
+    <view class="desc-card" v-if="product.description">
+      <text class="desc">{{ product.description }}</text>
+    </view>
+
     <!-- 优惠券区域（体验单不可用券） -->
     <view class="coupon-section" v-if="couponAllowed && availableCoupons.length > 0" @click="showCouponSelector = true">
       <view class="coupon-left">
@@ -94,14 +95,14 @@
     </view>
 
     <!-- 商品详情 -->
-    <view class="detail-section" v-if="product.detail">
+    <view class="detail-section" v-if="detailHtml">
       <view class="section-header">
         <view class="section-line"></view>
         <text class="section-title">商品详情</text>
         <view class="section-line"></view>
       </view>
       <view class="detail-body">
-        <rich-text :nodes="product.detail" />
+        <rich-text :nodes="detailHtml" />
       </view>
     </view>
 
@@ -144,6 +145,7 @@ import CouponPicker from '@/components/CouponPicker.vue'
 import CsContactModal from '@/components/CsContactModal.vue'
 import { useWeworkCs } from '@/composables/useWeworkCs'
 import { calcDiscountAmount } from '@/utils/coupon'
+import { formatRichText } from '@/utils/richText'
 import { blockIfUnderReview } from '@/composables/useAuditGuard'
 import { useAuditMode } from '@/composables/useAuditMode'
 
@@ -151,6 +153,7 @@ const userStore = useUserStore()
 const { isUnderReview } = useAuditMode()
 const { modalState: csModal, openWeworkCs } = useWeworkCs()
 const product = ref(null)
+const detailHtml = computed(() => formatRichText(product.value?.detail))
 const swiperIdx = ref(0)
 
 // 优惠券相关
@@ -319,7 +322,8 @@ function goBuy() {
     url += `&quantity=${quantity.value}`
     url += `&unitLabel=${encodeURIComponent(unitLabel.value)}`
   }
-  uni.navigateTo({ url })
+  // 确认订单替换商品详情。提交订单时再替换成支付页，返回栈里不留这两层。
+  uni.redirectTo({ url })
 }
 </script>
 
@@ -481,13 +485,13 @@ function goBuy() {
     color: #ff4544;
   }
 }
-.desc-wrap {
-  margin-top: 20rpx;
-}
-.desc-divider {
-  height: 1rpx;
+/* ---- 商品简介 ---- */
+.desc-card {
+  margin: 20rpx 24rpx 0;
+  padding: 28rpx 32rpx;
   background: #f1f5f9;
-  margin-bottom: 20rpx;
+  border: 1rpx solid #f1f5f9;
+  border-radius: 20rpx;
 }
 .desc {
   font-size: 26rpx;

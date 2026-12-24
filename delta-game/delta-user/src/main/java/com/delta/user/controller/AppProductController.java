@@ -7,6 +7,7 @@ import com.delta.common.domain.R;
 import com.delta.product.entity.Category;
 import com.delta.product.entity.Product;
 import com.delta.product.service.CategoryService;
+import com.delta.product.service.CouponExcludeService;
 import com.delta.product.service.ProductService;
 import com.delta.product.service.TrialOrderService;
 import com.delta.common.security.utils.SecurityUtils;
@@ -28,6 +29,7 @@ public class AppProductController {
     private final ProductService productService;
     private final CategoryService categoryService;
     private final TrialOrderService trialOrderService;
+    private final CouponExcludeService couponExcludeService;
 
     /**
      * 商品列表（支持分类筛选、排序、分页）
@@ -63,7 +65,11 @@ public class AppProductController {
             }
         }
         trialOrderService.enrichTrialInfo(product, resolveOptionalUserId());
+        if (couponExcludeService.isCouponExcluded(product)) {
+            product.setCouponAllowed(false);
+        }
         productService.fillVariants(product);
+        productService.fillDetail(product);
         return R.ok(vo);
     }
 

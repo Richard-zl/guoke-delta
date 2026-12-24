@@ -20,7 +20,7 @@ import java.util.concurrent.TimeUnit;
 import java.security.SecureRandom;
 
 /**
- * payToken 紧凑格式：订单 orderId.userId.exp.jti.sig；充值 R.paymentId.userId.exp.jti.sig
+ * payToken 紧凑格式：订单 orderId.userId.exp.jti.sig；组合支付 B.orderId.userId.exp.jti.sig；充值 R.paymentId.userId.exp.jti.sig
  * sig = base64url(HMAC-SHA256(orderId.userId.exp.jti, secret) 取前16字节)
  * <p>
  * 安全策略：签名 + 未过期即校验通过（主防线是调用方另行校验的订单状态）；
@@ -55,13 +55,21 @@ public class PayTokenServiceImpl implements PayTokenService {
 
     @Override
     public String issue(Long orderId, Long userId) {
+        return issue(orderId, userId, false);
+    }
+
+    @Override
+    public String issue(Long orderId, Long userId, boolean useBalance) {
         checkAndIncrementRateLimit(String.valueOf(orderId));
 
         long exp = Instant.now().getEpochSecond() + ttlSeconds;
         String jti = randomJti();
-        String token = buildTokenForTest(orderId, userId, exp, jti);
+        String token = useBalance
+                ? buildComboTokenForTest(orderId, userId, exp, jti)
+                : buildTokenForTest(orderId, userId, exp, jti);
+        String redisValue = useBalance ? "B" + orderId : String.valueOf(orderId);
 
-        redis.opsForValue().setIfAbsent(TOKEN_KEY_PREFIX + jti, String.valueOf(orderId), Duration.ofSeconds(ttlSeconds));
+        redis.opsForValue().setIfAbsent(TOKEN_KEY_PREFIX + jti, redisValue, Duration.ofSeconds(ttlSeconds));
         return token;
     }
 
@@ -87,6 +95,10 @@ public class PayTokenServiceImpl implements PayTokenService {
         if (PayTokenPayload.BIZ_RECHARGE.equals(payload.bizType())) {
             token = buildRechargeTokenForTest(payload.orderId(), payload.userId(), exp, jti);
             redisValue = "R" + payload.orderId();
+        } else if (payload.useBalance()) {
+            // 重签必须保留余额抵扣标记，否则用户点开客服链接会变成纯微信
+            token = buildComboTokenForTest(payload.orderId(), payload.userId(), exp, jti);
+            redisValue = "B" + payload.orderId();
         } else {
             token = buildTokenForTest(payload.orderId(), payload.userId(), exp, jti);
             redisValue = String.valueOf(payload.orderId());
@@ -102,11 +114,16 @@ public class PayTokenServiceImpl implements PayTokenService {
             throw new BusinessException("token不能为空");
         }
         String[] parts = token.split("\\.");
-        // 充值：R.paymentId.userId.exp.jti.sig；订单仍是 5 段，避免老链接失效
+        // 充值 R. 与组合支付 B. 都是 6 段；订单旧链接仍是 5 段
         if (parts.length == 6 && "R".equals(parts[0])) {
             return verifySigned(parts[1], parts[2], parts[3], parts[4], parts[5],
                     "R." + parts[1] + "." + parts[2] + "." + parts[3] + "." + parts[4],
-                    PayTokenPayload.BIZ_RECHARGE);
+                    PayTokenPayload.BIZ_RECHARGE, false);
+        }
+        if (parts.length == 6 && "B".equals(parts[0])) {
+            return verifySigned(parts[1], parts[2], parts[3], parts[4], parts[5],
+                    "B." + parts[1] + "." + parts[2] + "." + parts[3] + "." + parts[4],
+                    PayTokenPayload.BIZ_ORDER, true);
         }
         if (parts.length != 5) {
             throw new BusinessException("token格式错误");
@@ -114,11 +131,11 @@ public class PayTokenServiceImpl implements PayTokenService {
 
         return verifySigned(parts[0], parts[1], parts[2], parts[3], parts[4],
                 parts[0] + "." + parts[1] + "." + parts[2] + "." + parts[3],
-                PayTokenPayload.BIZ_ORDER);
+                PayTokenPayload.BIZ_ORDER, false);
     }
 
     private PayTokenPayload verifySigned(String idText, String userText, String expText, String jti, String sig,
-                                         String signedBody, String bizType) {
+                                         String signedBody, String bizType, boolean useBalance) {
         Long id = parseLong(idText);
         Long userId = parseLong(userText);
         long exp = parseLong(expText);
@@ -132,10 +149,10 @@ public class PayTokenServiceImpl implements PayTokenService {
         redis.opsForValue().get(TOKEN_KEY_PREFIX + jti);
 
         if (exp <= Instant.now().getEpochSecond()) {
-            throw new BusinessException("token已过期");
+            throw new BusinessException("订单支付时间已超时，请返回客服会话在输入框发送任意消息，系统将自动为您推送新的支付链接");
         }
 
-        return new PayTokenPayload(id, userId, exp, jti, bizType);
+        return new PayTokenPayload(id, userId, exp, jti, bizType, useBalance);
     }
 
     /**
@@ -148,6 +165,12 @@ public class PayTokenServiceImpl implements PayTokenService {
 
     String buildRechargeTokenForTest(Long paymentId, Long userId, long exp, String jti) {
         String body = "R." + paymentId + "." + userId + "." + exp + "." + jti;
+        return body + "." + sign(body);
+    }
+
+    /** 组合支付 token，签名内容含 B 前缀，改前缀会导致校验失败 */
+    String buildComboTokenForTest(Long orderId, Long userId, long exp, String jti) {
+        String body = "B." + orderId + "." + userId + "." + exp + "." + jti;
         return body + "." + sign(body);
     }
 

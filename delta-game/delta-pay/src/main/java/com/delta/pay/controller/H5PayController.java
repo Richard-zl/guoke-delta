@@ -13,12 +13,15 @@ import com.delta.pay.domain.PayTokenPayload;
 import com.delta.pay.dto.H5OauthRequest;
 import com.delta.pay.dto.H5PrepayRequest;
 import com.delta.pay.entity.Payment;
+import com.delta.pay.service.ComboPayRules;
 import com.delta.pay.service.MpJsapiSignService;
 import com.delta.pay.service.MpOAuthService;
 import com.delta.pay.service.PayTokenService;
 import com.delta.pay.service.PaymentService;
 import com.delta.pay.service.WxJsapiPayHelper;
 import com.delta.pay.wxkf.WxKfService;
+import com.delta.user.entity.Wallet;
+import com.delta.user.service.WalletService;
 import com.wechat.pay.java.core.exception.ServiceException;
 import com.wechat.pay.java.service.payments.jsapi.JsapiServiceExtension;
 import com.wechat.pay.java.service.payments.jsapi.model.PrepayWithRequestPaymentResponse;
@@ -30,6 +33,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
@@ -49,6 +53,7 @@ public class H5PayController {
     private final PayTokenService payTokenService;
     private final OrderService orderService;
     private final PaymentService paymentService;
+    private final WalletService walletService;
     private final CouponService couponService;
     private final MpOAuthService mpOAuthService;
     private final MpJsapiSignService mpJsapiSignService;
@@ -123,6 +128,7 @@ public class H5PayController {
         Order order = requirePendingOrder(payload.orderId());
 
         OrderCouponView couponView = couponService.buildOrderCouponView(order.getUserCouponId(), order.getAmount());
+        ComboPayRules.Split split = previewSplit(payload, order.getAmount());
         H5OrderView view = new H5OrderView(
                 order.getId(),
                 order.getOrderNo(),
@@ -133,8 +139,28 @@ public class H5PayController {
                 couponView.getCouponName(),
                 couponView.getCouponDiscountAmount(),
                 order.getMemberLevelName(),
-                order.getMemberDiscountAmount());
+                order.getMemberDiscountAmount(),
+                null,
+                split.balanceDeduct(),
+                split.wechatPay());
         return R.ok(view);
+    }
+
+    /**
+     * 用户在微信里取消支付时立刻解开组合支付冻结。
+     * 订单仍保持待支付，下次再付会重新冻结。
+     */
+    @PostMapping("/release")
+    public R<Void> release(@RequestBody H5PrepayRequest request) {
+        if (request.getToken() == null || request.getToken().isBlank()) {
+            return R.fail("token不能为空");
+        }
+        PayTokenPayload payload = payTokenService.verify(request.getToken());
+        if (PayTokenPayload.BIZ_RECHARGE.equals(payload.bizType())) {
+            return R.ok();
+        }
+        paymentService.releaseComboPayment(payload.orderId(), "用户取消支付");
+        return R.ok();
     }
 
     @PostMapping("/prepay")
@@ -158,10 +184,12 @@ public class H5PayController {
         }
         Order order = requirePendingOrder(payload.orderId());
 
-        Payment payment = paymentService.createWxPayment(order.getId(), payload.userId());
-        String description = (order.getProductName() != null && !order.getProductName().isEmpty())
-                ? order.getProductName() : "订单支付";
         try {
+            Payment payment = payload.useBalance()
+                    ? paymentService.prepareComboPayment(order.getId(), payload.userId())
+                    : paymentService.createWxPayment(order.getId(), payload.userId());
+            String description = (order.getProductName() != null && !order.getProductName().isEmpty())
+                    ? order.getProductName() : "订单支付";
             PrepayWithRequestPaymentResponse response = wxJsapiPayHelper.createPrepayOrder(jsapiServiceExtension,
                     wxPayConfiguration, payment, mpAppId, request.getOpenid(), description);
 
@@ -169,13 +197,20 @@ public class H5PayController {
             payment.setPayChannel("MP_H5");
             paymentService.updateById(payment);
 
-            Map<String, String> payParams = new HashMap<>();
-            payParams.put("timeStamp", response.getTimeStamp());
-            payParams.put("nonceStr", response.getNonceStr());
-            payParams.put("package", response.getPackageVal());
-            payParams.put("signType", response.getSignType());
-            payParams.put("paySign", response.getPaySign());
+            Map<String, String> payParams = toPayParams(response, mpAppId);
+            BigDecimal wechatPay = payment.getAmount() == null ? BigDecimal.ZERO : payment.getAmount();
+            BigDecimal balanceDeduct = order.getAmount().subtract(wechatPay);
+            if (balanceDeduct.signum() < 0) {
+                balanceDeduct = BigDecimal.ZERO;
+            }
+            payParams.put("wechatPayAmount", wechatPay.toPlainString());
+            payParams.put("balanceDeductAmount", balanceDeduct.setScale(2, java.math.RoundingMode.HALF_UP).toPlainString());
             return R.ok(payParams);
+        } catch (BusinessException e) {
+            if (e.getCode() == 4010) {
+                return R.fail(4010, e.getMessage());
+            }
+            return R.fail(e.getMessage());
         } catch (ServiceException e) {
             log.error("H5服务号JSAPI下单失败, orderId={}, code={}", order.getId(), e.getErrorCode(), e);
             if ("ORDERPAID".equals(e.getErrorCode())) {
@@ -191,6 +226,22 @@ public class H5PayController {
     @GetMapping("/jsconfig")
     public R<Map<String, String>> jsconfig(@RequestParam String url) {
         return R.ok(mpJsapiSignService.sign(url));
+    }
+
+    /**
+     * 调起支付必须带 appId。jweixin 的 chooseWXPay 不会把 wx.config 里的 appId 传给微信，
+     * 客户端会报「调用支付JSAPI缺少参数：appId」。
+     */
+    private Map<String, String> toPayParams(PrepayWithRequestPaymentResponse response, String mpAppId) {
+        Map<String, String> payParams = new HashMap<>();
+        String appId = response.getAppId();
+        payParams.put("appId", appId == null || appId.isBlank() ? mpAppId : appId);
+        payParams.put("timeStamp", response.getTimeStamp());
+        payParams.put("nonceStr", response.getNonceStr());
+        payParams.put("package", response.getPackageVal());
+        payParams.put("signType", response.getSignType());
+        payParams.put("paySign", response.getPaySign());
+        return payParams;
     }
 
     /** 充值 H5 页复用订单展示结构：商品名固定为账户充值，倒计时用 token 过期时间。 */
@@ -210,7 +261,8 @@ public class H5PayController {
         }
         LocalDateTime deadline = LocalDateTime.ofInstant(Instant.ofEpochSecond(payload.exp()), ZoneId.systemDefault());
         return new H5OrderView(payment.getId(), payment.getPaymentNo(), "账户充值", payment.getAmount(),
-                status, deadline, null, null, null, null);
+                status, deadline, null, null, null, null, payment.getGiftAmount(),
+                BigDecimal.ZERO, payment.getAmount());
     }
 
     /** 用已创建的充值支付单向服务号发起 JSAPI，不新建小程序支付单。 */
@@ -227,13 +279,7 @@ public class H5PayController {
             payment.setPayChannel("MP_H5");
             paymentService.updateById(payment);
 
-            Map<String, String> payParams = new HashMap<>();
-            payParams.put("timeStamp", response.getTimeStamp());
-            payParams.put("nonceStr", response.getNonceStr());
-            payParams.put("package", response.getPackageVal());
-            payParams.put("signType", response.getSignType());
-            payParams.put("paySign", response.getPaySign());
-            return R.ok(payParams);
+            return R.ok(toPayParams(response, mpAppId));
         } catch (ServiceException e) {
             log.error("H5充值下单失败, paymentId={}, code={}", payment.getId(), e.getErrorCode(), e);
             if ("ORDERPAID".equals(e.getErrorCode())) {
@@ -255,6 +301,20 @@ public class H5PayController {
         String raw = value == null ? "" : value;
         return "\"" + raw.replace("\\", "\\\\").replace("\"", "\\\"")
                 .replace("<", "\\u003c").replace(">", "\\u003e") + "\"";
+    }
+
+    /**
+     * 按当前可用余额预估抵扣。useBalance 为 false 时余额抵扣为 0，微信付整单。
+     * 这里只展示，真正冻结发生在预下单。
+     */
+    private ComboPayRules.Split previewSplit(PayTokenPayload payload, BigDecimal orderAmount) {
+        if (!payload.useBalance()) {
+            return new ComboPayRules.Split(BigDecimal.ZERO.setScale(2, java.math.RoundingMode.HALF_UP), orderAmount);
+        }
+        Wallet wallet = walletService.getByUserId(payload.userId());
+        BigDecimal balance = wallet == null || wallet.getBalance() == null ? BigDecimal.ZERO : wallet.getBalance();
+        BigDecimal frozen = wallet == null || wallet.getFrozenAmount() == null ? BigDecimal.ZERO : wallet.getFrozenAmount();
+        return ComboPayRules.deduct(orderAmount, balance.subtract(frozen));
     }
 
     private Order requirePendingOrder(Long orderId) {

@@ -40,10 +40,34 @@
           <text class="price-label">实付金额</text>
           <PriceText :value="order.amount" :size="36" />
         </view>
+        <view v-if="showPaySplit" class="price-row">
+          <text class="price-label">微信支付</text>
+          <text class="pay-split">¥{{ formatMoney(order.wechatPaidAmount) }}</text>
+        </view>
+        <view v-if="showPaySplit" class="price-row">
+          <text class="price-label">余额支付</text>
+          <text class="pay-split">¥{{ formatMoney(order.balancePaidAmount) }}</text>
+        </view>
+        <view v-if="order.isFirstOrder === 1" class="price-row">
+          <text class="price-label">首单返还</text>
+          <text class="rebate-tip">¥{{ formatMoney(order.firstOrderRebateAmount) }}（已存入余额）</text>
+        </view>
       </view>
       <view v-else class="info-row">
         <text class="label">金额</text>
         <PriceText :value="order.amount" :size="32" />
+      </view>
+      <view v-if="showPaySplit && !(hasCoupon || hasMemberDiscount)" class="info-row">
+        <text class="label">微信支付</text>
+        <text class="value">¥{{ formatMoney(order.wechatPaidAmount) }}</text>
+      </view>
+      <view v-if="showPaySplit && !(hasCoupon || hasMemberDiscount)" class="info-row">
+        <text class="label">余额支付</text>
+        <text class="value">¥{{ formatMoney(order.balancePaidAmount) }}</text>
+      </view>
+      <view v-if="order.isFirstOrder === 1 && !(order.couponName || order.memberDiscountAmount)" class="info-row">
+        <text class="label">首单返还</text>
+        <text class="value rebate-tip">¥{{ formatMoney(order.firstOrderRebateAmount) }}（已存入余额）</text>
       </view>
     </view>
     <!-- 动态字段 -->
@@ -189,6 +213,10 @@ const hasMemberDiscount = computed(() => {
   const o = order.value
   return o && !hasCoupon.value && Number(o.memberDiscountAmount) > 0
 })
+const showPaySplit = computed(() => {
+  const o = order.value
+  return o && Number(o.wechatPaidAmount) > 0 && Number(o.balancePaidAmount) > 0
+})
 
 const couponTypeLabel = computed(() => {
   if (!order.value?.couponType && !order.value?.couponDiscountRate) return ''
@@ -258,7 +286,8 @@ function goPay() {
     url += `&discountAmount=${order.value.couponDiscountAmount}`
     url += `&couponName=${encodeURIComponent(order.value.couponName)}`
   }
-  uni.navigateTo({ url })
+  // 替换当前详情页。支付页点小程序返回时，不再经过订单详情。
+  uni.redirectTo({ url })
 }
 async function doCancel() {
   uni.showModal({ title: '提示', content: '确定取消订单？', success: async (r) => {
@@ -392,6 +421,8 @@ function isFull(p) {
   align-items: center;
   padding: 8rpx 0;
   .price-label { font-size: 26rpx; color: #64748b; }
+  .rebate-tip { font-size: 26rpx; color: #ff4544; }
+  .pay-split { font-size: 26rpx; color: #64748b; }
   .price-original {
     font-size: 26rpx;
     color: #94a3b8;

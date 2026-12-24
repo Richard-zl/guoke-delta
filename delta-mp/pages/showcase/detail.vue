@@ -1,5 +1,7 @@
 <template>
-  <view class="page" v-if="detail">
+  <!-- 审核期不展示打手详情、语音与评价 -->
+  <AuditPlaceholder v-if="pageBlocked" />
+  <view v-else-if="detail" class="page">
     <view class="blob b1" />
     <view class="blob b2" />
     <view class="hero-wrap">
@@ -88,9 +90,12 @@
 import { ref, computed } from 'vue'
 import { onLoad, onUnload } from '@dcloudio/uni-app'
 import { getShowcaseDetail, getShowcaseReviews } from '@/api/showcase'
-import { blockIfUnderReview } from '@/composables/useAuditGuard'
+import { useAuditPageGuard } from '@/composables/useAuditPageGuard'
+import AuditPlaceholder from '@/components/AuditPlaceholder.vue'
 import { createVoiceAudio } from '@/utils/voiceAudio'
 
+// 审核期占位：未确认非审核期前不请求详情
+const { pageBlocked, resolveAuditState } = useAuditPageGuard({ failClosed: true })
 const detail = ref(null)
 const fromPicker = ref(false)
 const reviews = ref([])
@@ -114,7 +119,7 @@ const statusClass = computed(() => {
 })
 
 onLoad(async (opts) => {
-  if (await blockIfUnderReview()) return
+  if (await resolveAuditState()) return
   fromPicker.value = opts.from === 'picker'
   if (!opts.playerId) {
     uni.showToast({ title: '该打手暂未展示', icon: 'none' })

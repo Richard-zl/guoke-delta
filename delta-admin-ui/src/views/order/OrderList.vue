@@ -121,6 +121,12 @@
         <el-descriptions-item label="单价">{{ detail.unitPrice != null ? '¥' + detail.unitPrice : '-' }}</el-descriptions-item>
         <el-descriptions-item label="数量">{{ detail.quantity > 1 ? detail.quantity : (detail.quantity || 1) }}</el-descriptions-item>
         <el-descriptions-item label="金额">¥{{ detail.amount }}</el-descriptions-item>
+        <el-descriptions-item v-if="Number(detail.balancePaidAmount) > 0" label="支付构成">
+          微信 ¥{{ detail.wechatPaidAmount || 0 }} + 余额 ¥{{ detail.balancePaidAmount }}
+        </el-descriptions-item>
+        <el-descriptions-item v-if="detail.isFirstOrder === 1" label="首单返还">
+          ¥{{ detail.firstOrderRebateAmount }} / 折后金额 ¥{{ detail.effectiveAmount }}
+        </el-descriptions-item>
         <el-descriptions-item label="用户">{{ detail.userNickname || ('ID: ' + detail.userId) }}</el-descriptions-item>
         <el-descriptions-item label="主接打手">{{ detail.playerName || (detail.playerId ? 'ID: ' + detail.playerId : '未指派') }}</el-descriptions-item>
         <el-descriptions-item label="辅助打手">{{ detail.playerName2 || (detail.playerId2 ? 'ID: ' + detail.playerId2 : '-') }}</el-descriptions-item>

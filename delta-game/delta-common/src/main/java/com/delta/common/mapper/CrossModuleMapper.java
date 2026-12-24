@@ -53,6 +53,19 @@ public interface CrossModuleMapper {
     @Select("SELECT pay_method FROM payment WHERE order_id = #{orderId} AND status = 'PAID' ORDER BY id DESC LIMIT 1")
     String selectOrderPayMethod(@Param("orderId") Long orderId);
 
+    /**
+     * 订单微信实付合计。订单关闭后自动退回的记录不计入，避免当成有效消费。
+     */
+    @Select("SELECT COALESCE(SUM(amount),0) FROM payment WHERE order_id = #{orderId} "
+            + "AND pay_method = 'WECHAT' AND paid_at IS NOT NULL "
+            + "AND (refund_reason IS NULL OR refund_reason <> '订单已关闭，自动退款')")
+    BigDecimal selectOrderWechatPaidAmount(@Param("orderId") Long orderId);
+
+    /** 订单余额实付合计（含已退款，供详情展示支付构成） */
+    @Select("SELECT COALESCE(SUM(amount),0) FROM payment WHERE order_id = #{orderId} "
+            + "AND pay_method = 'BALANCE' AND paid_at IS NOT NULL")
+    BigDecimal selectOrderBalancePaidAmount(@Param("orderId") Long orderId);
+
     @Select("SELECT avatar FROM user WHERE openid = #{openid} AND avatar IS NOT NULL AND avatar != '' LIMIT 1")
     String selectUserAvatarByOpenid(@Param("openid") String openid);
 

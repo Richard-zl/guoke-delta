@@ -7,7 +7,21 @@
       </el-tabs>
       <el-form v-loading="loading" label-width="200px" class="config-form">
         <el-form-item v-for="item in filteredList" :key="item.configKey" :label="item.configName || item.configKey">
-          <el-input v-if="item.valueType === 'text' || !item.valueType" v-model="item.configValue" />
+          <el-tree-select
+            v-if="isCategoryBlacklistKey(item.configKey)"
+            :model-value="splitCategoryIds(item.configValue)"
+            :data="categoryTree"
+            multiple
+            show-checkbox
+            check-strictly
+            :render-after-expand="false"
+            :props="{ label: 'name', value: 'id', children: 'children' }"
+            node-key="id"
+            :placeholder="categoryBlacklistPlaceholder(item.configKey)"
+            style="width: 420px"
+            @update:model-value="(vals) => item.configValue = (vals || []).join(',')"
+          />
+          <el-input v-else-if="item.valueType === 'text' || !item.valueType" v-model="item.configValue" />
           <el-input-number v-else-if="item.valueType === 'number'" v-model.number="item.configValue" :controls="false" style="width:200px" />
           <el-select v-else-if="item.valueType === 'select'" v-model="item.configValue" style="width:200px">
             <el-option v-for="opt in parseSelectOptions(item.remark)" :key="opt.value" :label="opt.label" :value="opt.value" />
@@ -25,10 +39,12 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
 import { getSysConfigList, batchUpdateSysConfig } from '@/api/system'
+import { getCategoryTree } from '@/api/product'
 import { ElMessage } from 'element-plus'
 import ImageUpload from '@/components/ImageUpload.vue'
 const loading = ref(false), submitting = ref(false)
 const configList = ref([])
+const categoryTree = ref([])
 const activeGroup = ref('')
 const groupNames = computed(() => {
   const groups = [...new Set(configList.value.map(c => c.configGroup || '默认'))]
@@ -50,11 +66,23 @@ function parseSelectOptions(remark) {
     return []
   }
 }
+function isCategoryBlacklistKey(key) {
+  return key === 'order.first_order_rebate_exclude_category_ids' || key === 'order.coupon_exclude_category_ids'
+}
+function categoryBlacklistPlaceholder(key) {
+  if (key === 'order.coupon_exclude_category_ids') return '选择不可使用折扣券/优惠券的分类'
+  return '选择不参与首单折扣的分类'
+}
+function splitCategoryIds(value) {
+  if (!value) return []
+  return String(value).split(',').map(s => Number(s.trim())).filter(n => Number.isFinite(n) && n > 0)
+}
 async function fetchData() {
   loading.value = true
   try {
-    const res = await getSysConfigList()
-    configList.value = res.data || []
+    const [configRes, categoryRes] = await Promise.all([getSysConfigList(), getCategoryTree()])
+    configList.value = configRes.data || []
+    categoryTree.value = categoryRes.data || []
     if (groupNames.value.length && !activeGroup.value) activeGroup.value = groupNames.value[0]
   } finally { loading.value = false }
 }
@@ -66,6 +94,6 @@ onMounted(fetchData)
 </script>
 <style scoped>
 .card-header { display: flex; justify-content: space-between; align-items: center; }
-.config-form { max-width: 700px; }
+.config-form { max-width: 760px; }
 .config-desc { color: #999; font-size: 12px; line-height: 1.4; margin-top: 4px; }
 </style>

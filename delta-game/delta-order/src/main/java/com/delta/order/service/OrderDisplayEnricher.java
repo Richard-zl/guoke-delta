@@ -9,6 +9,7 @@ import com.delta.order.entity.OrderPlayer;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
+import java.math.BigDecimal;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -28,11 +29,12 @@ public class OrderDisplayEnricher {
     private final CrossModuleMapper crossModuleMapper;
     private final RefundRequestService refundRequestService;
 
-    /** 填充用户、主接打手、辅助打手、分类展示字段 */
+    /** 填充用户、主接打手、辅助打手、分类展示字段。支付构成只在详情填充。 */
     public void enrich(Order order) {
         enrichWithoutRefund(order);
         fillCategory(List.of(order));
         fillRefundPending(order);
+        fillPaySplit(order);
     }
 
     public void enrichList(List<Order> orders) {
@@ -61,6 +63,19 @@ public class OrderDisplayEnricher {
             String tNick = crossModuleMapper.selectPlayerNickname(teammateId);
             order.setPlayerName2((tNick != null && !tNick.isEmpty()) ? tNick : "接单员" + teammateId);
         }
+    }
+
+    /** 详情展示微信与余额各付了多少。列表不查，避免逐行打支付表。 */
+    public void fillPaySplit(Order order) {
+        if (order == null || order.getId() == null) {
+            return;
+        }
+        order.setWechatPaidAmount(nz(crossModuleMapper.selectOrderWechatPaidAmount(order.getId())));
+        order.setBalancePaidAmount(nz(crossModuleMapper.selectOrderBalancePaidAmount(order.getId())));
+    }
+
+    private BigDecimal nz(BigDecimal value) {
+        return value == null ? BigDecimal.ZERO : value;
     }
 
     public void fillRefundPending(Order order) {

@@ -31,6 +31,7 @@ import com.delta.common.chat.util.ChatParticipantId;
 import com.delta.product.dto.MemberDiscountResult;
 import com.delta.product.entity.Product;
 import com.delta.product.enums.ProductLimitTypeEnum;
+import com.delta.product.service.CouponExcludeService;
 import com.delta.product.service.MemberDiscountService;
 import com.delta.product.service.ProductService;
 import com.delta.product.service.ProductVariantService;
@@ -66,6 +67,7 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
     private final CouponMapper couponMapper;
     private final TrialOrderService trialOrderService;
     private final MemberDiscountService memberDiscountService;
+    private final CouponExcludeService couponExcludeService;
     private final ProductVariantService productVariantService;
     private final RefundRequestService refundRequestService;
     private final PlayerReplaceRequestService playerReplaceRequestService;
@@ -103,8 +105,9 @@ public class OrderServiceImpl extends ServiceImpl<OrderMapper, Order> implements
                 product, variants, req.getVariantId(), req.getQuantity());
         BigDecimal subtotal = pricing.getSubtotal();
 
-        // 体验单不可使用优惠券
+        // 体验单与折扣券分类黑名单不可使用优惠券
         trialOrderService.validateNoCoupon(product, req.getCouponId());
+        couponExcludeService.validateCouponAllowed(product, req.getCouponId());
 
         // 会员折扣、优惠券都按原价单独计算，只生效优惠更多的一个。相同则用会员折扣，券不核销。
         MemberDiscountResult memberDiscount = memberDiscountService.applyLevelDiscount(subtotal, userId, product);

@@ -42,6 +42,28 @@ class PayTokenServiceImplTest {
         assertEquals(1001L, p.orderId());
         assertEquals(2002L, p.userId());
         assertEquals(PayTokenPayload.BIZ_ORDER, p.bizType());
+        assertFalse(p.useBalance());
+    }
+
+    @Test
+    void issueCombo_then_verify_roundTrip() {
+        when(valueOps.setIfAbsent(anyString(), anyString(), any())).thenReturn(true);
+        String token = service.issue(1001L, 2002L, true);
+        assertTrue(token.startsWith("B."));
+        assertEquals(6, token.split("\\.").length);
+        PayTokenPayload p = service.verify(token);
+        assertEquals(1001L, p.orderId());
+        assertEquals(2002L, p.userId());
+        assertEquals(PayTokenPayload.BIZ_ORDER, p.bizType());
+        assertTrue(p.useBalance());
+    }
+
+    @Test
+    void verify_tamperedComboPrefix_throws() {
+        when(valueOps.setIfAbsent(anyString(), anyString(), any())).thenReturn(true);
+        String token = service.issue(1001L, 2002L, true);
+        String bad = "X" + token.substring(1);
+        assertThrows(BusinessException.class, () -> service.verify(bad));
     }
 
     @Test
@@ -81,5 +103,18 @@ class PayTokenServiceImplTest {
         assertEquals(old.orderId(), fresh.orderId());
         assertEquals(old.userId(), fresh.userId());
         assertTrue(fresh.exp() > old.exp());
+        assertFalse(fresh.useBalance());
+    }
+
+    @Test
+    void reissue_keepsUseBalance() {
+        when(valueOps.setIfAbsent(anyString(), anyString(), any())).thenReturn(true);
+        String token = service.issue(9L, 8L, true);
+        PayTokenPayload old = service.verify(token);
+        String renewed = service.reissue(old);
+        PayTokenPayload fresh = service.verify(renewed);
+        assertTrue(fresh.useBalance());
+        assertEquals(old.orderId(), fresh.orderId());
+        assertTrue(renewed.startsWith("B."));
     }
 }

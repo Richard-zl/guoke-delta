@@ -11,6 +11,7 @@ import com.delta.pay.entity.Payment;
 import com.delta.pay.entity.Transaction;
 import com.delta.pay.service.PayTokenService;
 import com.delta.pay.service.PaymentService;
+import com.delta.pay.service.RechargeGiftRuleService;
 import com.delta.pay.service.TransactionService;
 import com.delta.pay.service.WxJsapiPayHelper;
 import com.delta.pay.wxkf.WxKfService;
@@ -31,6 +32,7 @@ import org.springframework.web.bind.annotation.*;
 
 import java.math.BigDecimal;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 @Slf4j
@@ -47,6 +49,10 @@ public class PayController {
     private final ObjectProvider<WxPayConfiguration> wxPayConfigurationProvider;
     private final UserService userService;
     private final WxJsapiPayHelper wxJsapiPayHelper;
+    private final RechargeGiftRuleService rechargeGiftRuleService;
+
+    /** 充值满赠档位展示用对象（只暴露门槛与赠送金额） */
+    public record RechargeGiftRuleVO(BigDecimal minAmount, BigDecimal giftAmount) {}
 
     @Value("${pay.kf.token-ttl-seconds:900}")
     private long payTokenTtlSeconds;
@@ -167,6 +173,15 @@ public class PayController {
                         .orderByDesc(Transaction::getCreatedAt)));
     }
 
+    /** 充值满赠档位（仅启用中的规则），供小程序充值页展示；无规则时返回空列表 */
+    @GetMapping("/recharge/gift-rules")
+    public R<List<RechargeGiftRuleVO>> rechargeGiftRules() {
+        List<RechargeGiftRuleVO> rules = rechargeGiftRuleService.listEnabled().stream()
+                .map(r -> new RechargeGiftRuleVO(r.getMinAmount(), r.getGiftAmount()))
+                .toList();
+        return R.ok(rules);
+    }
+
     /**
      * 用户余额充值：只创建支付单并签发客服 H5 的 payToken。
      * 实际收款走服务号 JSAPI，不走小程序支付，避免计入小程序交易额。
@@ -193,13 +208,15 @@ public class PayController {
         data.put("corpId", wxKfService.getCorpId());
         data.put("paymentNo", payment.getPaymentNo());
         data.put("amount", payment.getAmount());
+        data.put("giftAmount", payment.getGiftAmount());
         data.put("expireSeconds", payTokenTtlSeconds);
         return R.ok(data);
     }
 
     /** 签发客服会话 H5 支付链路使用的短时效 payToken，供小程序拉起「联系客服」时携带 */
     @GetMapping("/kf/token/{orderId}")
-    public R<Map<String, Object>> issueKfPayToken(@PathVariable Long orderId) {
+    public R<Map<String, Object>> issueKfPayToken(@PathVariable Long orderId,
+                                                   @RequestParam(defaultValue = "false") boolean useBalance) {
         Long userId = SecurityUtils.getUserId();
         Order order = orderService.getById(orderId);
         if (order == null) {
@@ -211,7 +228,7 @@ public class PayController {
         if (!OrderStatusEnum.PENDING_PAYMENT.name().equals(order.getStatus())) {
             return R.fail("订单状态不允许支付");
         }
-        String token = payTokenService.issue(orderId, userId);
+        String token = payTokenService.issue(orderId, userId, useBalance);
         // 必须用 add_contact_way(scene=pay) 生成的链接，scene_param 才会在 enter_session 回传
         String serviceUrl = wxKfService.buildPayServiceUrl(token);
         log.info("签发客服支付凭证 orderId={}, serviceUrlHasEncScene={}, urlPreview={}",

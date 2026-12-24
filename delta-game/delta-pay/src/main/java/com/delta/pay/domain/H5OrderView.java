@@ -16,5 +16,8 @@ public record H5OrderView(Long orderId,
                            String couponName,
                            BigDecimal couponDiscountAmount,
                            String memberLevelName,
-                           BigDecimal memberDiscountAmount) {
+                           BigDecimal memberDiscountAmount,
+                           BigDecimal giftAmount,
+                           BigDecimal balanceDeductAmount,
+                           BigDecimal wechatPayAmount) {
 }

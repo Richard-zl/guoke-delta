@@ -8,6 +8,7 @@ import com.delta.product.mapper.ProductMapper;
 import com.delta.product.service.ProductConfigNormalizer;
 import com.delta.product.service.ProductService;
 import com.delta.product.service.ProductVariantService;
+import com.delta.product.service.RichTextSanitizer;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -59,6 +60,14 @@ public class ProductServiceImpl extends ServiceImpl<ProductMapper, Product> impl
     }
 
     @Override
+    public void fillDetail(Product product) {
+        if (product == null || product.getId() == null) {
+            return;
+        }
+        product.setDetail(baseMapper.selectDetail(product.getId()));
+    }
+
+    @Override
     public void updateStatus(Long id, Integer status) {
         Product product = new Product();
         product.setId(id);
@@ -71,6 +80,7 @@ public class ProductServiceImpl extends ServiceImpl<ProductMapper, Product> impl
             return;
         }
         product.setImages(ImageListUtils.normalize(product.getImages()));
+        product.setDetail(RichTextSanitizer.sanitize(product.getDetail()));
         normalizePerUserLimit(product);
         ProductConfigNormalizer.normalizeQuantity(product);
     }

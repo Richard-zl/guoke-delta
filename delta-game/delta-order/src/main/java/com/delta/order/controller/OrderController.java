@@ -70,6 +70,7 @@ public class OrderController {
             fillTeammates(order);
             fillCouponInfo(order);
             orderDisplayEnricher.fillRefundPending(order);
+            orderDisplayEnricher.fillPaySplit(order);
         }
         return R.ok(order);
     }

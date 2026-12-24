@@ -1,5 +1,7 @@
 <template>
-  <view class="create-order">
+  <!-- 审核期不渲染确认订单，避免审核员看到下单与指定接单员 -->
+  <AuditPlaceholder v-if="pageBlocked" />
+  <view v-else class="create-order">
     <view class="section">
       <view class="section-title">商品信息</view>
       <text class="product-name">{{ productName }}</text>
@@ -179,9 +181,12 @@ import { getProductDetail, getCategoryFormFields } from '@/api/product'
 import { getSavedInfoByCategory, saveDynamicInfo } from '@/api/user'
 import { getAvailableCoupons } from '@/api/user'
 import { useUserStore } from '@/store/user'
-import { blockIfUnderReview } from '@/composables/useAuditGuard'
+import { useAuditPageGuard } from '@/composables/useAuditPageGuard'
+import AuditPlaceholder from '@/components/AuditPlaceholder.vue'
 import { useAuditMode } from '@/composables/useAuditMode'
 
+// 审核期占位：未确认非审核期前不渲染、不拉商品、不允许提交
+const { pageBlocked, resolveAuditState } = useAuditPageGuard({ failClosed: true })
 const { isUnderReview } = useAuditMode()
 
 const userStore = useUserStore()
@@ -469,7 +474,7 @@ async function applyDesignateFromStorage() {
 }
 
 onLoad(async (opts) => {
-  if (await blockIfUnderReview()) return
+  if (await resolveAuditState()) return
   productId.value = opts.productId
   specInfo.value = decodeURIComponent(opts.specCombination || opts.specInfo || '')
   variantId.value = opts.variantId ? Number(opts.variantId) : null
@@ -491,11 +496,12 @@ onLoad(async (opts) => {
 })
 
 onShow(async () => {
-  if (await blockIfUnderReview()) return
+  if (await resolveAuditState()) return
   await applyDesignateFromStorage()
 })
 
 async function submitOrder() {
+  if (pageBlocked.value) return
   if (!userStore.checkLogin()) return
   if (trialLimitReached.value) {
     return uni.showToast({ title: trialLimitTip.value || '已达体验单限购', icon: 'none' })
@@ -550,6 +556,7 @@ async function submitOrder() {
       payUrl += `&discountAmount=${memberDiscountAmount.value}`
       payUrl += `&benefitName=${encodeURIComponent(levelName + '折扣')}`
     }
+    // 支付页替换确认订单，避免返回时再回到已提交的下单页。
     uni.redirectTo({ url: payUrl })
   } catch (e) {
     console.error('create order failed', e)

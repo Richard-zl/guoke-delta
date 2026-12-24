@@ -59,6 +59,7 @@
           <template #default="{ row }">
             <el-button link type="primary" @click="showDetail(row.id)">详情</el-button>
             <el-button link type="info" @click="showUserOrders(row)">订单</el-button>
+            <el-button v-if="adminApi" link type="primary" @click="goUserTransactions(row)">流水</el-button>
             <el-button v-if="showCoupon" link type="warning" @click="openCouponDialog(row)">优惠券</el-button>
             <el-button v-if="showBalance" link type="warning" @click="openBalanceDialog(row)">余额</el-button>
             <el-button v-if="showPoints" link type="success" @click="openPointsDialog(row)">积分</el-button>
@@ -278,6 +279,7 @@
 
 <script setup>
 import { ref, reactive, computed, onMounted } from 'vue'
+import { useRouter } from 'vue-router'
 import {
   adminUserList, adminUserDetail, adminUserUpdateStatus, adminUserAdjustBalance,
   adminUserAdjustCurrentPoints, adminUserAdjustTotalPoints,
@@ -426,6 +428,11 @@ async function showDetail(id) {
 const ordersVisible = ref(false), ordersLoading = ref(false)
 const userOrders = ref([]), ordersTotal = ref(0), ordersUserName = ref('')
 const ordersQuery = reactive({ pageNum: 1, pageSize: 10, userId: null })
+const router = useRouter()
+function goUserTransactions(row) {
+  router.push({ path: '/user/transactions', query: { userId: row.id } })
+}
+
 function showUserOrders(row) {
   ordersUserName.value = row.nickname || ('ID: ' + row.id)
   ordersQuery.userId = row.id

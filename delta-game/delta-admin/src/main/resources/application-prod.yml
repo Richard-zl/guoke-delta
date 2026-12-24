@@ -86,6 +86,11 @@ wx:
     # 临时替换为宗源智游的服务号
     # appid: "wxd34e76d728f69260"
     # secret: "cb2c0bf35933cc9e9859b8676b9edb97"
+    # appid: "wxcea0af4d01110e96"
+    # secret: "9132e0589d4b78b9f75108f172e5783c"
+    # 替换为宗源优住主体的服务号
+     appid: "wx7b650d5d9c3918b5"
+     secret: "7195bd1287a2e81ba2199d9eea0cd26e"
   kf:
     corp-id: "ww708dea570e1580cf"
     secret: "UKqcKyw52xYtcHePgS-Sj4GrCq6ChyRpgbClQ_R-1Uc"

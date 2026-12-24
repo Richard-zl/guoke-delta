@@ -13,6 +13,10 @@ export function adminUserUpdateStatus(id, status) {
 export function adminUserAdjustBalance(id, data) {
   return request({ url: `/admin/user/${id}/balance`, method: 'put', data })
 }
+/** 用户资金流水（全量可追溯：充值、充值赠送、消费、退款、调账、首单返还/回收等） */
+export function adminUserTransactions(params) {
+  return request({ url: '/admin/user/transactions', method: 'get', params })
+}
 export function adminUserAdjustPoints(id, params) {
   return request({ url: `/admin/user/${id}/points`, method: 'post', params })
 }
@@ -44,6 +48,22 @@ export function adminUserGrantCoupon(userId, params) {
 }
 export function adminUserRevokeCoupon(userId, userCouponId) {
   return request({ url: `/admin/user/${userId}/coupons/${userCouponId}/revoke`, method: 'put' })
+}
+// 充值满赠规则（仅 admin）
+export function adminRechargeGiftList() {
+  return request({ url: '/admin/recharge-gift-rule/list', method: 'get' })
+}
+export function adminRechargeGiftCreate(data) {
+  return request({ url: '/admin/recharge-gift-rule', method: 'post', data })
+}
+export function adminRechargeGiftUpdate(data) {
+  return request({ url: '/admin/recharge-gift-rule', method: 'put', data })
+}
+export function adminRechargeGiftStatus(id, status) {
+  return request({ url: `/admin/recharge-gift-rule/${id}/status`, method: 'put', params: { status } })
+}
+export function adminRechargeGiftDelete(id) {
+  return request({ url: `/admin/recharge-gift-rule/${id}`, method: 'delete' })
 }
 export function csUserCouponList(userId, params) {
   return request({ url: `/cs/user/${userId}/coupons`, method: 'get', params })

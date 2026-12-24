@@ -244,7 +244,7 @@ public class PlayerOrderController {
             java.math.BigDecimal rate = order.getCommissionRate() != null
                     ? order.getCommissionRate()
                     : new java.math.BigDecimal(sysConfigService.getConfigValue("settlement.commission_rate", "0.2"));
-            java.math.BigDecimal playerTotal = order.getAmount()
+            java.math.BigDecimal playerTotal = com.delta.order.service.OrderAmounts.settleBase(order)
                     .multiply(java.math.BigDecimal.ONE.subtract(rate));
             if (req.getCustomAmount().compareTo(playerTotal) > 0) {
                 return R.fail("自定义金额不可超过打手总收入");

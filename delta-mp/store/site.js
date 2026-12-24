@@ -18,6 +18,8 @@ export const useSiteStore = defineStore('site', () => {
   const isUnderReview = ref(false)
   /** 站点配置是否已拉取完成（审核页需等待后再渲染） */
   const configLoaded = ref(false)
+  /** 站点配置拉取是否失败（失败时审核守卫按审核期处理，避免漏拦） */
+  const configFailed = ref(false)
   /** 客服联系方式：qrcode / wework / auto */
   const csContactMode = ref('qrcode')
   const csCorpId = ref('')
@@ -33,6 +35,7 @@ export const useSiteStore = defineStore('site', () => {
       const version = getAppVersion()
       const res = await getSiteConfig(version)
       const data = res.data || {}
+      configFailed.value = false
       if (data.site_name) siteName.value = data.site_name
       if (data.site_subtitle) subtitle.value = data.site_subtitle
       if (data.site_logo) logo.value = data.site_logo
@@ -51,6 +54,7 @@ export const useSiteStore = defineStore('site', () => {
       if (data.cs_qrcode_url) csQrcodeUrl.value = data.cs_qrcode_url
       if (data.cs_contact_tips) csContactTips.value = data.cs_contact_tips
     } catch (e) {
+      configFailed.value = true
       console.warn('[SiteStore] fetch site config failed', e)
     } finally {
       configLoaded.value = true
@@ -67,6 +71,7 @@ export const useSiteStore = defineStore('site', () => {
     auditVersion,
     isUnderReview,
     configLoaded,
+    configFailed,
     csContactMode,
     csCorpId,
     csServiceUrl,

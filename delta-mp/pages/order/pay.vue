@@ -27,11 +27,19 @@
         <text class="method-name">{{ isUnderReview ? '联系客服' : '联系客服支付' }}</text>
         <view class="radio" :class="{ checked: payType === 'WECHAT' }" />
       </view>
+      <!-- 余额够付整单或余额为 0 时不出现，引导直接用余额或纯微信 -->
+      <view v-if="showBalanceDeduct" class="deduct-row">
+        <view class="deduct-text">
+          <text class="deduct-title">使用余额抵扣</text>
+          <text class="deduct-desc">可抵扣 ¥{{ deductYuan }}，还需微信支付 ¥{{ wechatYuan }}</text>
+        </view>
+        <switch :checked="useBalance" color="#ff4544" @change="onUseBalanceChange" />
+      </view>
       <view v-if="!isUnderReview" class="method" :class="{ active: payType === 'BALANCE' }" @click="payType='BALANCE'">
         <image class="method-icon" src="/static/icons/理财.svg" mode="aspectFit" />
         <view class="method-info">
           <text class="method-name">余额支付</text>
-          <text class="balance-text">余额：¥{{ walletBalance }}</text>
+          <text class="balance-text">余额：¥{{ availableText }}</text>
         </view>
         <view class="radio" :class="{ checked: payType === 'BALANCE' }" />
       </view>
@@ -64,7 +72,25 @@ const benefitName = ref('')
 const benefitLabel = ref('优惠')
 const canUseWechatPay = isMpWeixin()
 const payType = ref(canUseWechatPay ? 'WECHAT' : 'BALANCE')
-const walletBalance = ref('0.00')
+const rawBalance = ref(0)
+const frozenAmount = ref(0)
+const useBalance = ref(false)
+const availableBalance = computed(() => Math.max(0, rawBalance.value - frozenAmount.value))
+const availableText = computed(() => availableBalance.value.toFixed(2))
+/** 0 < 可用余额 < 订单额时才允许抵扣，抵扣后微信至少留 1 分 */
+const showBalanceDeduct = computed(() => {
+  if (isUnderReview.value || payType.value !== 'WECHAT') return false
+  const orderFen = Math.round(Number(finalAmount.value) * 100)
+  const availFen = Math.round(availableBalance.value * 100)
+  return availFen > 0 && availFen < orderFen
+})
+const deductFen = computed(() => {
+  const orderFen = Math.round(Number(finalAmount.value) * 100)
+  const availFen = Math.round(availableBalance.value * 100)
+  return Math.min(availFen, Math.max(orderFen - 1, 0))
+})
+const deductYuan = computed(() => (deductFen.value / 100).toFixed(2))
+const wechatYuan = computed(() => ((Math.round(Number(finalAmount.value) * 100) - deductFen.value) / 100).toFixed(2))
 const countdown = ref(0)
 const expired = ref(false)
 const submitting = ref(false)
@@ -126,15 +152,25 @@ onLoad(async (opts) => {
     startCountdown()
   }
 
-  try {
-    const w = await getWallet()
-    walletBalance.value = Number(w.data?.balance || 0).toFixed(2)
-  } catch (e) { /* ignore */ }
+  await refreshWallet()
 })
 
 onShow(async () => {
   if (await blockIfUnderReview()) return
+  await refreshWallet()
 })
+
+async function refreshWallet() {
+  try {
+    const w = await getWallet()
+    rawBalance.value = Number(w.data?.balance || 0)
+    frozenAmount.value = Number(w.data?.frozenAmount || 0)
+  } catch (e) { /* ignore */ }
+}
+
+function onUseBalanceChange(e) {
+  useBalance.value = !!(e.detail && e.detail.value)
+}
 
 function startCountdown() {
   timer = setInterval(() => {
@@ -176,7 +212,7 @@ async function handlePay() {
         return uni.showToast({ title: '请使用余额支付', icon: 'none' })
       }
       // 小程序支付能力受限：签发 payToken + 带 enc_scene 的客服链接 → 打开客服
-      const res = await getPayKfToken(orderId.value)
+      const res = await getPayKfToken(orderId.value, showBalanceDeduct.value && useBalance.value)
       const token = res.data?.token
       const serviceUrl = res.data?.serviceUrl
       if (!token || !serviceUrl) {
@@ -236,6 +272,11 @@ function handleAlreadyPaid() {
 }
 
 .pay-methods { background: #ffffff; border: 1rpx solid #e2e8f0; border-radius: 12rpx; overflow: hidden; margin-bottom: 60rpx; }
+.deduct-row { display: flex; align-items: center; padding: 24rpx 24rpx 28rpx 80rpx; gap: 16rpx; background: #fff7f7;
+  .deduct-text { flex: 1; }
+  .deduct-title { font-size: 26rpx; color: #1e293b; display: block; }
+  .deduct-desc { font-size: 22rpx; color: #ff4544; display: block; margin-top: 6rpx; }
+}
 .method { display: flex; align-items: center; padding: 32rpx 24rpx; border-bottom: 1rpx solid #f1f5f9; gap: 16rpx;
   .method-icon { width: 40rpx; height: 40rpx; flex-shrink: 0; }
   .method-name { font-size: 28rpx; color: #1e293b; flex: 1; }

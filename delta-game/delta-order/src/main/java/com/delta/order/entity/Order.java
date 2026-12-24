@@ -71,6 +71,16 @@ public class Order {
     private BigDecimal referralAmount;
     /** 已扣回的介绍费 */
     private BigDecimal referralClawedAmount;
+    /** 是否首单：1 是 0 否（支付成功时置位） */
+    private Integer isFirstOrder;
+    /** 首单折扣率快照 */
+    private BigDecimal firstOrderRebateRate;
+    /** 首单返还金额 */
+    private BigDecimal firstOrderRebateAmount;
+    /** 首单返还已回收金额（按应回收记账） */
+    private BigDecimal firstOrderRebateClawedAmount;
+    /** 折后金额（统计/结算口径），NULL 表示同 amount */
+    private BigDecimal effectiveAmount;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 
@@ -127,4 +137,12 @@ public class Order {
     /** 定制专区派单时详情留空 */
     @TableField(exist = false)
     private Boolean dispatchDetailBlank;
+
+    /** 微信支付金额（非DB字段，仅详情展示） */
+    @TableField(exist = false)
+    private BigDecimal wechatPaidAmount;
+
+    /** 余额支付金额（非DB字段，仅详情展示） */
+    @TableField(exist = false)
+    private BigDecimal balancePaidAmount;
 }

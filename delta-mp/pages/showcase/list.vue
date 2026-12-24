@@ -1,5 +1,7 @@
 <template>
-  <view class="page">
+  <!-- 审核期不展示打手风采列表 -->
+  <AuditPlaceholder v-if="pageBlocked" />
+  <view v-else class="page">
     <view class="blob b1" />
     <view class="blob b2" />
     <view v-if="!list.length && !loading" class="empty">暂无上墙打手</view>
@@ -32,17 +34,18 @@
 import { ref } from 'vue'
 import { onLoad, onPullDownRefresh, onReachBottom } from '@dcloudio/uni-app'
 import { getActiveShowcase } from '@/api/showcase'
-import { useAuditMode } from '@/composables/useAuditMode'
-import { blockIfUnderReview } from '@/composables/useAuditGuard'
+import { useAuditPageGuard } from '@/composables/useAuditPageGuard'
+import AuditPlaceholder from '@/components/AuditPlaceholder.vue'
 
-const { isUnderReview } = useAuditMode()
+// 审核期占位：未确认非审核期前不请求列表
+const { pageBlocked, resolveAuditState } = useAuditPageGuard({ failClosed: true })
 const list = ref([])
 const loading = ref(false)
 const pageNum = ref(1)
 const noMore = ref(false)
 
 onLoad(async () => {
-  if (await blockIfUnderReview()) return
+  if (await resolveAuditState()) return
   fetchList(true)
 })
 onPullDownRefresh(async () => {
@@ -52,7 +55,7 @@ onPullDownRefresh(async () => {
 onReachBottom(() => { if (!noMore.value) fetchList(false) })
 
 async function fetchList(reset) {
-  if (loading.value || isUnderReview.value) return
+  if (loading.value || pageBlocked.value) return
   loading.value = true
   if (reset) { pageNum.value = 1; noMore.value = false }
   try {

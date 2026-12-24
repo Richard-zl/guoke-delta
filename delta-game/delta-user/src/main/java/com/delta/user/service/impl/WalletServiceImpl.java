@@ -24,4 +24,34 @@ public class WalletServiceImpl extends ServiceImpl<WalletMapper, Wallet> impleme
         wallet.setFrozenAmount(BigDecimal.ZERO);
         save(wallet);
     }
+
+    @Override
+    public boolean freeze(Long userId, BigDecimal amt) {
+        return baseMapper.freeze(userId, amt) > 0;
+    }
+
+    @Override
+    public boolean unfreeze(Long userId, BigDecimal amt) {
+        return baseMapper.unfreeze(userId, amt) > 0;
+    }
+
+    @Override
+    public boolean deductFrozen(Long userId, BigDecimal amt) {
+        return baseMapper.deductFrozen(userId, amt) > 0;
+    }
+
+    @Override
+    public boolean deductAvailable(Long userId, BigDecimal amt) {
+        return baseMapper.deductAvailable(userId, amt) > 0;
+    }
+
+    @Override
+    public boolean credit(Long userId, BigDecimal amt) {
+        return baseMapper.credit(userId, amt) > 0;
+    }
+
+    @Override
+    public boolean deductUpTo(Long userId, BigDecimal amt) {
+        return baseMapper.deductUpTo(userId, amt) > 0;
+    }
 }

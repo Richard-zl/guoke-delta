@@ -5,6 +5,7 @@ import com.delta.common.event.OrderConfirmedEvent;
 import com.delta.common.exception.BusinessException;
 import com.delta.order.entity.Order;
 import com.delta.order.entity.OrderPlayer;
+import com.delta.order.service.OrderAmounts;
 import com.delta.order.service.OrderPlayerService;
 import com.delta.order.service.OrderService;
 import com.delta.player.entity.Player;
@@ -66,7 +67,7 @@ public class SettlementEventListener {
             commissionRate = new BigDecimal(rateStr);
         }
 
-        BigDecimal orderAmount = order.getAmount();
+        BigDecimal orderAmount = OrderAmounts.settleBase(order);
         BigDecimal commission = orderAmount.multiply(commissionRate).setScale(2, RoundingMode.HALF_UP);
         BigDecimal playerTotalIncome = orderAmount.subtract(commission);
         // 介绍费从俱乐部抽成里出，不改变打手池

@@ -19,6 +19,11 @@ public interface PayTokenService {
     String issue(Long orderId, Long userId);
 
     /**
+     * 签发订单 payToken。useBalance 为 true 时格式为 B.orderId.userId.exp.jti.sig，表示使用余额抵扣。
+     */
+    String issue(Long orderId, Long userId, boolean useBalance);
+
+    /**
      * 签发账户充值 payToken。格式为 R.paymentId.userId.exp.jti.sig，与订单 token 互不通用。
      *
      * @param paymentId 充值支付单 ID

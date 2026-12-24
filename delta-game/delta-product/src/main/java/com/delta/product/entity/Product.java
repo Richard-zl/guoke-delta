@@ -16,7 +16,8 @@ public class Product extends BaseEntity {
     private String name;
     private String subtitle;
     private String description;
-    /** 商品详情富文本 HTML（后台富文本编辑，保存时白名单清洗） */
+    /** 商品详情富文本 HTML（后台富文本编辑，保存时白名单清洗；列表默认不查该列，详情接口单独补查） */
+    @TableField(select = false)
     private String detail;
     private String coverImage;
     private String images;

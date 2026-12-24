@@ -11,6 +11,9 @@ import com.delta.common.service.CouponService;
 import com.delta.common.util.QueryDateUtils;
 import com.delta.order.entity.Order;
 import com.delta.order.service.OrderService;
+import com.delta.pay.entity.Payment;
+import com.delta.pay.entity.Transaction;
+import com.delta.pay.service.PaymentService;
 import com.delta.pay.service.TransactionService;
 import com.delta.user.dto.UserListQuery;
 import com.delta.user.entity.User;
@@ -27,8 +30,14 @@ import org.springframework.web.context.request.ServletRequestAttributes;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.LocalDateTime;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 @RestController
 @RequestMapping("/admin/user")
@@ -38,6 +47,7 @@ public class AdminUserController {
     private final WalletService walletService;
     private final OrderService orderService;
     private final TransactionService transactionService;
+    private final PaymentService paymentService;
     private final PointsService pointsService;
     private final CouponService couponService;
 
@@ -76,6 +86,93 @@ public class AdminUserController {
         long orderCount = orderService.count(new LambdaQueryWrapper<Order>().eq(Order::getUserId, id));
         data.put("orderCount", orderCount);
         return R.ok(data);
+    }
+
+    /**
+     * 用户资金流水查询（充值、充值赠送、订单支付、退款、管理员调账、首单返还/回收等全量可追溯）
+     */
+    @GetMapping("/transactions")
+    public R<Page<Map<String, Object>>> transactions(PageQuery query,
+                                                     @RequestParam(value = "userId", required = false) Long userId,
+                                                     @RequestParam(value = "keyword", required = false) String keyword,
+                                                     @RequestParam(value = "type", required = false) String type,
+                                                     @RequestParam(value = "startDate", required = false) String startDate,
+                                                     @RequestParam(value = "endDate", required = false) String endDate) {
+        LambdaQueryWrapper<Transaction> wrapper = new LambdaQueryWrapper<Transaction>()
+                .eq(Transaction::getUserType, "USER")
+                .orderByDesc(Transaction::getId);
+
+        if (userId != null) {
+            wrapper.eq(Transaction::getUserId, userId);
+        }
+        if (keyword != null && !keyword.isBlank()) {
+            String kw = keyword.trim();
+            List<User> matchedUsers = userService.list(new LambdaQueryWrapper<User>()
+                    .select(User::getId)
+                    .and(w -> w.like(User::getNickname, kw).or().like(User::getPhone, kw)));
+            if (matchedUsers.isEmpty()) {
+                Page<Map<String, Object>> empty = new Page<>(query.getPageNum(), query.getPageSize(), 0);
+                empty.setRecords(Collections.emptyList());
+                return R.ok(empty);
+            }
+            wrapper.in(Transaction::getUserId, matchedUsers.stream().map(User::getId).toList());
+        }
+        if (type != null && !type.isBlank()) {
+            wrapper.eq(Transaction::getType, type.trim());
+        }
+        LocalDateTime start = QueryDateUtils.parseStart(startDate);
+        LocalDateTime end = QueryDateUtils.parseEnd(endDate);
+        if (start != null) {
+            wrapper.ge(Transaction::getCreatedAt, start);
+        }
+        if (end != null) {
+            wrapper.le(Transaction::getCreatedAt, end);
+        }
+
+        Page<Transaction> txPage = transactionService.page(new Page<>(query.getPageNum(), query.getPageSize()), wrapper);
+        List<Transaction> records = txPage.getRecords();
+        if (records.isEmpty()) {
+            Page<Map<String, Object>> empty = new Page<>(txPage.getCurrent(), txPage.getSize(), txPage.getTotal());
+            empty.setRecords(Collections.emptyList());
+            return R.ok(empty);
+        }
+
+        // 批量补齐用户信息、关联订单号、关联支付单号，避免 N+1 查询
+        Set<Long> userIds = records.stream().map(Transaction::getUserId).filter(Objects::nonNull).collect(Collectors.toSet());
+        Map<Long, User> userMap = userIds.isEmpty() ? Collections.emptyMap()
+                : userService.listByIds(userIds).stream().collect(Collectors.toMap(User::getId, u -> u, (a, b) -> a));
+
+        Set<Long> orderIds = records.stream().map(Transaction::getRelatedOrderId).filter(Objects::nonNull).collect(Collectors.toSet());
+        Map<Long, String> orderNoMap = orderIds.isEmpty() ? Collections.emptyMap()
+                : orderService.listByIds(orderIds).stream().collect(Collectors.toMap(Order::getId, Order::getOrderNo, (a, b) -> a));
+
+        Set<Long> paymentIds = records.stream().map(Transaction::getRelatedPaymentId).filter(Objects::nonNull).collect(Collectors.toSet());
+        Map<Long, String> paymentNoMap = paymentIds.isEmpty() ? Collections.emptyMap()
+                : paymentService.listByIds(paymentIds).stream().collect(Collectors.toMap(Payment::getId, Payment::getPaymentNo, (a, b) -> a));
+
+        List<Map<String, Object>> rows = records.stream().map(t -> {
+            Map<String, Object> row = new HashMap<>();
+            row.put("id", t.getId());
+            row.put("type", t.getType());
+            row.put("userId", t.getUserId());
+            User u = userMap.get(t.getUserId());
+            row.put("userNickname", u != null ? u.getNickname() : "");
+            row.put("userPhone", u != null ? u.getPhone() : "");
+            row.put("amount", t.getAmount());
+            row.put("balanceBefore", t.getBalanceBefore());
+            row.put("balanceAfter", t.getBalanceAfter());
+            row.put("relatedOrderId", t.getRelatedOrderId());
+            row.put("orderNo", t.getRelatedOrderId() != null ? orderNoMap.get(t.getRelatedOrderId()) : null);
+            row.put("relatedPaymentId", t.getRelatedPaymentId());
+            row.put("paymentNo", t.getRelatedPaymentId() != null ? paymentNoMap.get(t.getRelatedPaymentId()) : null);
+            row.put("remark", t.getRemark());
+            row.put("createdAt", t.getCreatedAt());
+            return row;
+        }).toList();
+
+        Page<Map<String, Object>> result = new Page<>(txPage.getCurrent(), txPage.getSize(), txPage.getTotal());
+        result.setRecords(rows);
+        return R.ok(result);
     }
 
     @OpLog(module = "user", operation = "更新用户状态")

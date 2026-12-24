@@ -17,7 +17,7 @@
       <view v-if="order.variantName || order.specCombination || order.specInfo" class="info-row"><text class="label">规格</text><text class="value">{{ order.variantName || order.specCombination || order.specInfo }}</text></view>
       <view v-if="order.unitPrice != null" class="info-row"><text class="label">单价</text><text class="value">¥{{ Number(order.unitPrice).toFixed(2) }}</text></view>
       <view v-if="order.quantity > 1" class="info-row"><text class="label">数量</text><text class="value">{{ order.quantity }}</text></view>
-      <view class="info-row"><text class="label">订单金额</text><PriceText :value="order.amount" :size="32" /></view>
+      <view class="info-row"><text class="label">订单金额</text><PriceText :value="order.effectiveAmount ?? order.amount" :size="32" /></view>
       <view class="divider" />
       <view class="income-block">
         <view class="income-main">
@@ -207,7 +207,7 @@ function commissionPercent(o) {
   return Math.round(commissionRateForOrder(o) * 100)
 }
 function incomeAmount(o) {
-  const n = Number(o?.amount) || 0
+  const n = Number(o?.effectiveAmount ?? o?.amount) || 0
   return n * (1 - commissionRateForOrder(o))
 }
 

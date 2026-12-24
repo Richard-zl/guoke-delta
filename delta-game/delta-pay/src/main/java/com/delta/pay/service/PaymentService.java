@@ -6,6 +6,13 @@ import com.delta.pay.entity.Payment;
 public interface PaymentService extends IService<Payment> {
     Payment createWxPayment(Long orderId, Long userId);
     Payment createBalancePayment(Long orderId, Long userId);
+    /**
+     * 预创建组合支付：冻结余额抵扣额，并生成微信支付单（金额为剩余部分）。
+     * 可用余额不足以抵扣时退化为普通微信支付单。
+     */
+    Payment prepareComboPayment(Long orderId, Long userId);
+    /** 释放该订单支付中的组合支付：解冻余额，并关闭仍在支付中的微信单。 */
+    void releaseComboPayment(Long orderId, String reason);
     /** 创建打手入驻押金支付（金额来自 sys_config: player.deposit_amount），返回Payment含paymentNo */
     Payment createPlayerDepositPayment(Long userId);
     /** 创建用户余额充值单（待支付）。金额由服务端校验，后续只走服务号 H5 支付。 */

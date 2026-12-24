@@ -1,5 +1,7 @@
 <template>
-  <view class="recharge-page">
+  <!-- 审核期不渲染充值内容，避免审核员看到充值流程 -->
+  <AuditPlaceholder v-if="pageBlocked" />
+  <view v-else class="recharge-page">
     <view class="amount-card">
       <text class="label">充值金额</text>
       <view class="amount-row">
@@ -7,6 +9,7 @@
         <text class="amount">{{ displayAmount }}</text>
       </view>
       <text class="points">预计到账后赠送 {{ previewPoints }} 积分</text>
+      <text v-if="matchedGift > 0" class="gift">赠送 ¥{{ money(matchedGift) }}，到账 ¥{{ money(arrivalAmount) }}</text>
     </view>
 
     <view class="preset-grid">
@@ -18,6 +21,19 @@
         @click="selectPreset(item)"
       >
         ¥{{ item }}
+      </view>
+    </view>
+
+    <!-- 充值满赠档位：点击直接选中门槛金额；无规则时整块不展示 -->
+    <view class="gift-tags" v-if="giftRules.length > 0">
+      <view
+        v-for="rule in giftRules"
+        :key="rule.min"
+        class="gift-tag"
+        :class="{ active: Number(amountText) === rule.min }"
+        @click="selectAmount(rule.min)"
+      >
+        充 {{ rule.min }} 送 {{ rule.gift }}
       </view>
     </view>
 
@@ -44,11 +60,14 @@
 <script setup>
 import { ref, computed } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
-import { createRecharge } from '@/api/pay'
+import { createRecharge, getRechargeGiftRules } from '@/api/pay'
 import { isMpWeixin } from '@/utils/platform'
-import { blockIfUnderReview } from '@/composables/useAuditGuard'
+import { useAuditPageGuard } from '@/composables/useAuditPageGuard'
+import AuditPlaceholder from '@/components/AuditPlaceholder.vue'
 import { useWeworkCs } from '@/composables/useWeworkCs'
 
+// 审核期占位：未确认非审核期前不渲染、不请求、不允许提交
+const { pageBlocked, resolveAuditState } = useAuditPageGuard({ failClosed: true })
 const { openWeworkCs } = useWeworkCs()
 
 const presets = [100, 500, 1000, 2000, 5000, 10000]
@@ -76,13 +95,58 @@ const amountText = computed(() => {
 const displayAmount = computed(() => amountText.value || '0')
 const previewPoints = computed(() => calcPoints(amountText.value))
 
+/** 充值满赠档位：{ min 门槛, gift 赠送 }，按门槛升序 */
+const giftRules = ref([])
+
+/** 当前金额命中的赠送金额（取满足门槛的最高一档，与后端 RechargeGiftRules 一致） */
+const matchedGift = computed(() => {
+  const value = Number(amountText.value)
+  if (!value || value <= 0) return 0
+  let best = null
+  for (const rule of giftRules.value) {
+    if (value >= rule.min && (!best || rule.min > best.min)) best = rule
+  }
+  return best ? best.gift : 0
+})
+
+/** 到账金额 = 本金 + 赠送（仅展示用，实际以服务端入账为准） */
+const arrivalAmount = computed(() => Number(amountText.value || 0) + matchedGift.value)
+
+function money(value) {
+  return Number(value || 0).toFixed(2)
+}
+
+async function loadGiftRules() {
+  try {
+    const res = await getRechargeGiftRules()
+    giftRules.value = (res.data || [])
+      .map(r => ({ min: Number(r.minAmount), gift: Number(r.giftAmount) }))
+      .sort((a, b) => a.min - b.min)
+  } catch (e) {
+    // 拉取失败时按无规则处理，页面与改动前一致
+    giftRules.value = []
+  }
+}
+
 onShow(async () => {
-  await blockIfUnderReview()
+  // 审核期直接返回，不拉取满赠规则
+  if (await resolveAuditState()) return
+  loadGiftRules()
 })
 
 function selectPreset(item) {
   selected.value = item
   customAmount.value = ''
+}
+
+/** 选中任意金额：预设金额走按钮选中态，其他金额填入自定义输入框 */
+function selectAmount(value) {
+  if (presets.includes(value)) {
+    selectPreset(value)
+  } else {
+    selected.value = null
+    customAmount.value = String(value)
+  }
 }
 
 function onCustomInput(e) {
@@ -98,7 +162,7 @@ function validateAmount(text) {
 }
 
 async function submit() {
-  if (submitting.value) return
+  if (submitting.value || pageBlocked.value) return
   if (!isMpWeixin()) {
     uni.showToast({ title: '请在微信小程序中充值', icon: 'none' })
     return
@@ -142,6 +206,17 @@ async function submit() {
   .currency { font-size: 36rpx; color: #ff4544; font-weight: bold; margin-right: 8rpx; }
   .amount { font-size: 64rpx; color: #1e293b; font-weight: bold; }
   .points { display: block; margin-top: 16rpx; font-size: 24rpx; color: #ff9900; }
+  .gift { display: block; margin-top: 8rpx; font-size: 24rpx; color: #ff4544; }
+}
+.gift-tags { display: flex; flex-wrap: wrap; gap: 16rpx; margin-top: 20rpx; }
+.gift-tag {
+  padding: 8rpx 20rpx;
+  font-size: 22rpx;
+  color: #ff4544;
+  background: #fff5f5;
+  border: 1rpx solid rgba(255, 69, 68, 0.2);
+  border-radius: 8rpx;
+  &.active { border-color: #ff4544; font-weight: bold; }
 }
 .preset-grid { display: flex; flex-wrap: wrap; gap: 20rpx; margin-top: 24rpx; }
 .preset {

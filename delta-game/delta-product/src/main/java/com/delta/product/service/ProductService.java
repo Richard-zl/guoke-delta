@@ -15,4 +15,7 @@ public interface ProductService extends IService<Product> {
 
     /** 填充商品规格选项列表 */
     void fillVariants(Product product);
+
+    /** 填充商品详情富文本 */
+    void fillDetail(Product product);
 }

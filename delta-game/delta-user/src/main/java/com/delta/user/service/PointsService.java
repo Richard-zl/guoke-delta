@@ -3,7 +3,6 @@ package com.delta.user.service;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.delta.common.enums.MemberLevelEnum;
 import com.delta.common.exception.BusinessException;
-import com.delta.common.mapper.CrossModuleMapper;
 import com.delta.user.entity.User;
 import com.delta.user.entity.PointsDetail;
 import com.delta.user.mapper.UserMapper;
@@ -29,21 +28,12 @@ public class PointsService {
 
     private final UserMapper userMapper;
     private final PointsDetailMapper pointsDetailMapper;
-    private final CrossModuleMapper crossModuleMapper;
 
     /**
-     * 订单确认完成后发放积分：折后实付 × 7（小数舍掉）；余额支付不加分
+     * 订单确认完成后发放积分。amount 已是积分基数（结算基数 × 微信实付占比），纯余额时调用方不会进入。
      */
     @Transactional
     public void addPointsByOrder(Long userId, BigDecimal amount, Long orderId) {
-        if (orderId != null) {
-            String payMethod = crossModuleMapper.selectOrderPayMethod(orderId);
-            if ("BALANCE".equals(payMethod)) {
-                log.info("余额支付订单不加积分: orderId={}", orderId);
-                return;
-            }
-        }
-
         int points = calcOrderPoints(amount);
         if (points <= 0) {
             return;

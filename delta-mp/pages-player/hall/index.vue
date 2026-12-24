@@ -93,7 +93,7 @@ function commissionPercent(order) {
   return Math.round(commissionRateForOrder(order) * 100)
 }
 function incomeAmount(order) {
-  const n = Number(order?.amount) || 0
+  const n = Number(order?.effectiveAmount ?? order?.amount) || 0
   return n * (1 - commissionRateForOrder(order))
 }
 function filterCategory(id) { categoryId.value = id; refresh() }

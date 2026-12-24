@@ -36,7 +36,16 @@
     },
     {
       "path": "pages/order/h5pay",
-      "style": { "navigationBarTitleText": "订单支付", "navigationBarTextStyle": "black", "backgroundColor": "#f1f5f9", "backgroundColorTop": "#f1f5f9", "backgroundColorBottom": "#f1f5f9" }
+      "style": {
+        "navigationBarTitleText": "订单支付",
+        "navigationBarTextStyle": "black",
+        "backgroundColor": "#f1f5f9",
+        "backgroundColorTop": "#f1f5f9",
+        "backgroundColorBottom": "#f1f5f9"
+        // #ifdef H5
+        ,"navigationStyle": "custom"
+        // #endif
+      }
     },
     {
       "path": "pages/order/list",

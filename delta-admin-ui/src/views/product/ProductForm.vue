@@ -61,7 +61,10 @@
               </div>
             </el-form-item>
             <el-form-item label="描述">
-              <el-input v-model="form.description" type="textarea" :rows="5" placeholder="请输入商品详情、下单说明或注意事项" />
+              <el-input v-model="form.description" type="textarea" :rows="5" placeholder="简短介绍（纯文本）" />
+            </el-form-item>
+            <el-form-item label="商品详情">
+              <RichTextEditor v-model="form.detail" />
             </el-form-item>
           </div>
         </section>
@@ -179,6 +182,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { getProductDetail, addProduct, updateProduct, getCategoryTree, getRecommendCategories } from '@/api/product'
 import { ElMessage } from 'element-plus'
 import ImageUpload from '@/components/ImageUpload.vue'
+import RichTextEditor from '@/components/RichTextEditor.vue'
 const route = useRoute(), router = useRouter()
 const isEdit = computed(() => !!route.params.id)
 const pageLoading = ref(false), submitting = ref(false), formRef = ref(null), categoryTree = ref([]), recommendCategories = ref([])
@@ -189,7 +193,7 @@ const limitTypeOptions = [
   { label: '一月限购一次', value: 3 }
 ]
 const form = reactive({
-  name: '', subtitle: '', categoryId: null, coverImage: '', description: '',
+  name: '', subtitle: '', categoryId: null, coverImage: '', description: '', detail: '',
   price: null, status: 1, sortOrder: 0, isRecommend: 0, recommendCategoryId: null,
   // commissionRate: null,
   perUserLimitType: 0, quantityEnabled: 0, unitLabel: '', maxQuantity: 24
@@ -223,7 +227,7 @@ async function loadDetail() {
     const p = data.product || data
     Object.assign(form, {
       name: p.name, subtitle: p.subtitle || '', categoryId: p.categoryId, coverImage: p.coverImage || '',
-      description: p.description || '', price: p.price ?? null,
+      description: p.description || '', detail: p.detail || '', price: p.price ?? null,
       status: p.status ?? 1, sortOrder: p.sortOrder || 0, isRecommend: p.isRecommend || 0,
       recommendCategoryId: p.recommendCategoryId ?? null,
       // commissionRate: p.commissionRate ?? null,

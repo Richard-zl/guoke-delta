@@ -20,7 +20,7 @@ public interface StatsMapper {
     @Select("SELECT COUNT(*) FROM `order` WHERE DATE(created_at) = #{date}")
     Long countOrdersByDate(@Param("date") String date);
 
-    @Select("SELECT COALESCE(SUM(amount),0) FROM `order` WHERE DATE(created_at) = #{date} AND status NOT IN ('CANCELLED','PENDING_PAYMENT')")
+    @Select("SELECT COALESCE(SUM(COALESCE(effective_amount, amount)),0) FROM `order` WHERE DATE(created_at) = #{date} AND status NOT IN ('CANCELLED','PENDING_PAYMENT')")
     BigDecimal sumOrderAmountByDate(@Param("date") String date);
 
     @Select("SELECT COUNT(*) FROM user WHERE DATE(created_at) = #{date}")
@@ -66,7 +66,7 @@ public interface StatsMapper {
     @Select("SELECT COUNT(*) FROM `order`")
     Long countTotalOrders();
 
-    @Select("SELECT COALESCE(SUM(amount),0) FROM `order` WHERE status NOT IN ('CANCELLED','PENDING_PAYMENT')")
+    @Select("SELECT COALESCE(SUM(COALESCE(effective_amount, amount)),0) FROM `order` WHERE status NOT IN ('CANCELLED','PENDING_PAYMENT')")
     BigDecimal sumTotalOrderAmount();
 
     @Select("SELECT COUNT(*) FROM player WHERE status = 'ACTIVE'")
@@ -74,7 +74,7 @@ public interface StatsMapper {
 
     // ========== 趋势/分布 ==========
 
-    @Select("SELECT DATE(created_at) AS date, COUNT(*) AS orders, COALESCE(SUM(amount),0) AS amount " +
+    @Select("SELECT DATE(created_at) AS date, COUNT(*) AS orders, COALESCE(SUM(COALESCE(effective_amount, amount)),0) AS amount " +
             "FROM `order` WHERE created_at >= DATE_SUB(CURDATE(), INTERVAL 7 DAY) GROUP BY DATE(created_at) ORDER BY date")
     List<Map<String, Object>> orderTrend7Days();
 
@@ -84,7 +84,7 @@ public interface StatsMapper {
     @Select("SELECT status, COUNT(*) AS cnt FROM `order` GROUP BY status")
     List<Map<String, Object>> orderStatusDistributionCnt();
 
-    @Select("SELECT DATE(created_at) AS dt, COUNT(*) AS cnt, COALESCE(SUM(amount),0) AS amt " +
+    @Select("SELECT DATE(created_at) AS dt, COUNT(*) AS cnt, COALESCE(SUM(COALESCE(effective_amount, amount)),0) AS amt " +
             "FROM `order` WHERE created_at >= DATE_SUB(CURDATE(), INTERVAL 7 DAY) GROUP BY dt ORDER BY dt")
     List<Map<String, Object>> orderTrend7DaysDt();
 
@@ -102,9 +102,9 @@ public interface StatsMapper {
     Long countPaidUsers();
 
     @Select("SELECT DATE(settle_time) AS statDate, COUNT(*) AS orderCount, " +
-            "COALESCE(SUM(amount),0) AS orderAmount, " +
+            "COALESCE(SUM(COALESCE(effective_amount, amount)),0) AS orderAmount, " +
             "COALESCE(SUM(settle_amount),0) AS playerIncome, " +
-            "COALESCE(SUM(amount - COALESCE(settle_amount, 0)),0) AS commissionIncome " +
+            "COALESCE(SUM(COALESCE(effective_amount, amount) - COALESCE(settle_amount, 0)),0) AS commissionIncome " +
             "FROM `order` " +
             "WHERE settled = 1 " +
             "AND settle_time IS NOT NULL " +
@@ -116,8 +116,8 @@ public interface StatsMapper {
 
     @Select("SELECT DATE(o.settle_time) AS statDate, " +
             "o.id, o.order_no AS orderNo, o.product_name AS productName, " +
-            "o.amount, o.settle_amount AS playerIncome, " +
-            "(o.amount - COALESCE(o.settle_amount, 0)) AS commissionIncome, " +
+            "COALESCE(o.effective_amount, o.amount) AS amount, o.settle_amount AS playerIncome, " +
+            "(COALESCE(o.effective_amount, o.amount) - COALESCE(o.settle_amount, 0)) AS commissionIncome, " +
             "o.created_at AS createdAt, o.settle_time AS settleTime, " +
             "u.nickname AS userNickname, p.nickname AS playerNickname " +
             "FROM `order` o " +
@@ -133,9 +133,9 @@ public interface StatsMapper {
 
     /** 收益日报-确认口径：按 confirm_time，含待入账 settled=2 */
     @Select("SELECT DATE(confirm_time) AS statDate, COUNT(*) AS orderCount, " +
-            "COALESCE(SUM(amount),0) AS orderAmount, " +
+            "COALESCE(SUM(COALESCE(effective_amount, amount)),0) AS orderAmount, " +
             "COALESCE(SUM(settle_amount),0) AS playerIncome, " +
-            "COALESCE(SUM(amount - COALESCE(settle_amount, 0)),0) AS commissionIncome " +
+            "COALESCE(SUM(COALESCE(effective_amount, amount) - COALESCE(settle_amount, 0)),0) AS commissionIncome " +
             "FROM `order` " +
             "WHERE settled IN (1, 2) " +
             "AND confirm_time IS NOT NULL " +
@@ -147,8 +147,8 @@ public interface StatsMapper {
 
     @Select("SELECT DATE(o.confirm_time) AS statDate, " +
             "o.id, o.order_no AS orderNo, o.product_name AS productName, " +
-            "o.amount, o.settle_amount AS playerIncome, " +
-            "(o.amount - COALESCE(o.settle_amount, 0)) AS commissionIncome, " +
+            "COALESCE(o.effective_amount, o.amount) AS amount, o.settle_amount AS playerIncome, " +
+            "(COALESCE(o.effective_amount, o.amount) - COALESCE(o.settle_amount, 0)) AS commissionIncome, " +
             "o.created_at AS createdAt, o.settle_time AS settleTime, o.settled AS settled, " +
             "u.nickname AS userNickname, p.nickname AS playerNickname " +
             "FROM `order` o " +
@@ -174,7 +174,7 @@ public interface StatsMapper {
     // ========== 用户消费榜单 ==========
 
     @Select("SELECT u.id, u.nickname, u.avatar, COUNT(o.id) AS order_count, " +
-            "COALESCE(SUM(o.amount),0) AS total_amount " +
+            "COALESCE(SUM(COALESCE(o.effective_amount, o.amount)),0) AS total_amount " +
             "FROM `order` o INNER JOIN user u ON u.id = o.user_id " +
             "WHERE o.status NOT IN ('CANCELLED','PENDING_PAYMENT') " +
             "GROUP BY u.id ORDER BY total_amount DESC LIMIT #{limit}")
@@ -182,7 +182,7 @@ public interface StatsMapper {
 
     // ========== CS Dashboard 专用 ==========
 
-    @Select("SELECT COALESCE(SUM(amount),0) FROM `order` WHERE status NOT IN ('PENDING_PAYMENT','CANCELLED') AND created_at BETWEEN #{start} AND #{end}")
+    @Select("SELECT COALESCE(SUM(COALESCE(effective_amount, amount)),0) FROM `order` WHERE status NOT IN ('PENDING_PAYMENT','CANCELLED') AND created_at BETWEEN #{start} AND #{end}")
     BigDecimal sumOrderAmountByDateRange(@Param("start") LocalDateTime start, @Param("end") LocalDateTime end);
 
     @Select("SELECT COUNT(DISTINCT cs.id) FROM chat_session cs " +

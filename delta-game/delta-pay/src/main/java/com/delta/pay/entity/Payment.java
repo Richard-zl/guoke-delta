@@ -19,6 +19,8 @@ public class Payment extends BaseEntity {
     /** 业务类型: ORDER-订单支付 PLAYER_DEPOSIT-打手押金 WALLET_RECHARGE-用户余额充值 */
     private String bizType;
     private BigDecimal amount;
+    /** 充值赠送金额快照（仅 WALLET_RECHARGE 使用，创建充值单时写入，入账时另加到余额） */
+    private BigDecimal giftAmount;
     private String payMethod;
     /** 支付渠道: MINIAPP-小程序 JSAPI / MP_H5-服务号 H5 JSAPI */
     private String payChannel;
@@ -30,4 +32,6 @@ public class Payment extends BaseEntity {
     private String refundReason;
     private LocalDateTime refundTime;
     private LocalDateTime paidAt;
+    /** 组合支付：余额部分指向对应的微信支付单 */
+    private Long relatedPaymentId;
 }
